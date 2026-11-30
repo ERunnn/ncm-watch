@@ -59,7 +59,7 @@
 
 **监控** 轮询目录（默认 2 秒）· 文件大小 + mtime 连续两次一致才动手 · 子目录可选 · 单次扫描模式 `--once`
 
-**解密** `.ncm` 走 `ncmdump-py`（AES 密钥段 + RC4，含封面补抓）；QQ 音乐 `.qmc` / `.mflac` / `.mgg`、酷狗 `.kgm` / `.vpr`、酷我 `.kwm` 走 `music-unlock`（MIT，纯标准库，已用官方向量验证）
+**解密** `.ncm` 走 `ncmdump-py`（AES 密钥段 + RC4，含封面补抓）；QQ 音乐 `.qmc` / `.mflac` / `.mgg`、酷狗 `.kgm` / `.vpr`、酷我 `.kwm` 走 `music-unlock`（MIT，纯标准库，已用官方向量验证）；喜马拉雅 `.x2m` / `.x3m`、咪咕 `.mg3d`、酷狗 `.kgm` v4 走 `libparakeet` 算法的纯 Python 移植（MIT，已用官方向量验证）
 
 **转码** 「默认格式」原样输出；或统一转成 **MP3**（lameenc，320 kbps）/ **FLAC** / **WAV** / **OGG**（libsndfile 直写）。不需要 ffmpeg
 

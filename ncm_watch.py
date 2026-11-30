@@ -46,6 +46,8 @@ if not FROZEN:
 from ncmdump import NeteaseCloudMusicFile  # noqa: E402
 from music_unlock.core import decrypt_bytes as unlock_decrypt  # noqa: E402
 from music_unlock.formats import DecryptError as UnlockError, _ENCRYPTED_SUFFIXES  # noqa: E402
+from music_unlock.formats.extra import decrypt_ximalaya, decrypt_mg3d  # noqa: E402
+from music_unlock.formats.kgm_v4 import decrypt_kgm_v4  # noqa: E402
 from music_unlock.sniff import sniff_audio  # noqa: E402
 import transcode  # noqa: E402
 
@@ -53,10 +55,10 @@ LOG = logging.getLogger("ncm-watch")
 DEFAULT_CONFIG = APP_DIR / "config.json"
 LOG_FILE = APP_DIR / "ncm-watch.log"
 
-# 26 encrypted suffixes understood by music-unlock. .ncm stays on the original
-# ncmdump-py path (tested, cover recovery); the rest go through the new backend.
+# .ncm stays on ncmdump-py (cover recovery), qmc/kgm/kwm on music-unlock,
+# x2m/x3m/mg3d on the extra module (ported from MIT-licensed sources).
 ENCRYPTED_SUFFIXES = tuple(sorted(
-    s for s in _ENCRYPTED_SUFFIXES if s.lower() != ".ncm"))
+    s for s in _ENCRYPTED_SUFFIXES if s.lower() != ".ncm")) + (".x2m", ".x3m", ".mg3d")
 ALL_ENCRYPTED_SUFFIXES = ENCRYPTED_SUFFIXES + (".ncm",)
 
 OUTPUT_FORMATS = ("all", "mp3", "flac", "wav", "ogg", "m4a")
@@ -348,7 +350,21 @@ class Watcher:
             ncm.dump_music(staging)
             return fmt
 
-        result = unlock_decrypt(path.read_bytes(), path.suffix)
+        suffix = path.suffix.lower()
+        data = path.read_bytes()
+        if suffix in (".x2m", ".x3m"):
+            result = decrypt_ximalaya(data, x3=(suffix == ".x3m"))
+        elif suffix == ".mg3d":
+            result = decrypt_mg3d(data)
+        elif suffix in (".kgm", ".kgma", ".vpr", ".kgg"):
+            # KGM v4 needs external key tables; v2/v3 do not. Try v4 first only
+            # when the file declares version 4, else fall back to music-unlock.
+            if len(data) >= 0x18 and int.from_bytes(data[0x14:0x18], "little") == 4:
+                result = decrypt_kgm_v4(data)
+            else:
+                result = unlock_decrypt(data, suffix)
+        else:
+            result = unlock_decrypt(data, suffix)
         fmt = (sniff_audio(result.data) or result.ext or "").lstrip(".").lower()
         if not re.fullmatch(r"[a-z0-9]{2,5}", fmt):
             raise ValueError(f"无法识别解密后的音频格式（{fmt!r}）")
@@ -393,15 +409,19 @@ class Watcher:
             return
 
         out_path = out_dir / (path.stem + "." + target)
+        staged = stage_root.with_suffix("." + fmt)
         if out_path.exists() and out_path.stat().st_size > 0:
             LOG.info("输出已存在，跳过 %s -> %s", path.name, out_path.name)
+            try:
+                staged.unlink(missing_ok=True)
+            except OSError:
+                pass
             return
 
         try:
             # Both backends wrote the decrypted audio to a dot-free staging name.
             # pathlib treats the last dot in a song name as a suffix ("feat. X"),
             # so never derive the staging path from the user's filename.
-            staged = stage_root.with_suffix("." + fmt)
             if not staged.exists() or staged.stat().st_size == 0:
                 self.failed += 1
                 LOG.error("转换结果为空 %s -> %s", path, staged)
@@ -437,18 +457,17 @@ class Watcher:
             LOG.error("写出失败 %s: %s", path, exc)
             LOG.debug("写出失败堆栈", exc_info=True)
             return
+        finally:
+            # never leave the staging file behind, whatever happened above
+            try:
+                staged.unlink(missing_ok=True)
+            except OSError:
+                pass
 
         if not written.exists() or written.stat().st_size == 0:
             self.failed += 1
             LOG.error("转换结果为空 %s -> %s", path, written)
             return
-
-        # remove any leftover staging file (e.g. transcode replaced it, or the
-        # decrypt extension differed from what we expected)
-        try:
-            staged.unlink(missing_ok=True)
-        except OSError:
-            pass
 
         self.converted += 1
         if transcoding:

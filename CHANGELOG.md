@@ -10,10 +10,13 @@
 - 新格式解密后端为 [music-unlock](https://github.com/zqy857/music-unlock)（MIT，纯 Python 标准库），已 vendor 到 `vendor/music_unlock/`，无需额外安装。
 - 测试新增 2 项：QMC0 / KGM 官方向量经完整 watcher 链路解密并输出；扫描器覆盖全部 26 种加密后缀。
 
+- **喜马拉雅 `.x2m/.x3m`**：算法移植自 MIT 许可的 libparakeet（Python 重写，已用官方向量验证）。旧版文件用内置固定表可直接解；新版文件的乱序表与内容密钥不内嵌在文件里，需外部提供（`X2M_SCRAMBLE` / `X2M_KEY` / `X3M_SCRAMBLE` / `X3M_KEY` 环境变量）。
+- **咪咕 `.mg3d`**：keyless 解密已实现——密钥从文件内的 HEX 文本块或前 4 KiB 频率分析自动恢复，无需外部参数，已用官方向量验证。
+- **酷狗 `.kgm` v4**：算法移植自 libparakeet（已用官方向量验证）。需要酷狗客户端 `KGMusicV3.db` 里的两张密钥表与 slot key，vendor 内附带的是测试用表；真实使用需从本机酷狗导出后用 `KGM_V4_SLOT_TABLE` / `KGM_V4_FILE_TABLE` / `KGM_V4_SLOT_KEYS` 指定。v2/v3 免密钥，完整支持。
+
 ### 已知限制
 
-- 酷狗 `.kgm` v4（新版，密钥来自 `KGMusicV3.db` SQLCipher 库）暂不支持；旧版 v3 完整支持。
-- 喜马拉雅 `.x2m/.x3m`、咪咕 `.mg3d` 暂无可离线打包的 Python 实现，未纳入。
+- 上述三种格式的新版/新版本需要外部密钥参数，本工具不做密钥抓取（不读取酷狗客户端的 SQLCipher 数据库）。
 
 ## [1.0.0] — 2026-11-30
 

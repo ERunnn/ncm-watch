@@ -343,6 +343,70 @@ class WatcherTest(unittest.TestCase):
                     expected = (samples / expected_name).read_bytes()
                     self.assertIn(expected[:32], produced[0].read_bytes()[:4096])
 
+    def test_ximalaya_and_migu_samples(self):
+        """x2m/x3m/mg3d algorithm vectors must decrypt through the watcher."""
+        samples = ROOT / "samples"
+        if not (samples / "test.mg3d").is_file():
+            self.skipTest("samples/ not present")
+        import os
+        old = {k: os.environ.get(k) for k in ("X2M_KEY", "X3M_KEY")}
+        os.environ["X2M_KEY"] = "9A5AD506"
+        os.environ["X3M_KEY"] = (
+            "590206D9CAACD2D373CDBC1AB5979AC457AB4E2113F37C7A26A5AC8BFC50FE97")
+        # the upstream test vector was encrypted with libparakeet's own table
+        table = (samples / "xmly_scramble_table.txt")
+        if table.is_file():
+            os.environ["X2M_SCRAMBLE"] = table.read_text("utf-8")
+            os.environ["X3M_SCRAMBLE"] = table.read_text("utf-8")
+        try:
+            from music_unlock.formats import extra
+            extra.reload_overrides()
+            for name in ("test_xmly.x2m", "test_xmly.x3m", "test.mg3d"):
+                with self.subTest(format=name):
+                    with tempfile.TemporaryDirectory() as td:
+                        src = Path(td)
+                        (src / name).write_bytes((samples / name).read_bytes())
+                        cfg = dict(ncm_watch.DEFAULT)
+                        cfg.update(watch_dir=str(src), output_dir=str(src / "out"), stable_checks=1)
+                        w = ncm_watch.Watcher(cfg)
+                        w.scan_once()
+                        produced = list((src / "out").glob("*.ogg"))
+                        self.assertEqual(len(produced), 1, name)
+                        self.assertEqual(produced[0].read_bytes()[:4], b"OggS")
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            from music_unlock.formats import extra
+            extra.reload_overrides()
+
+    def test_kgm_v4_sample(self):
+        """KGM v4 needs the slot key + key tables; the shipped test vector works."""
+        samples = ROOT / "samples"
+        if not (samples / "test_kgm_v4.kgm").is_file():
+            self.skipTest("samples/ not present")
+        import os
+        old = os.environ.get("KGM_V4_SLOT_KEYS")
+        os.environ["KGM_V4_SLOT_KEYS"] = "1:3039415A"
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                src = Path(td)
+                (src / "test_kgm_v4.kgm").write_bytes((samples / "test_kgm_v4.kgm").read_bytes())
+                cfg = dict(ncm_watch.DEFAULT)
+                cfg.update(watch_dir=str(src), output_dir=str(src / "out"), stable_checks=1)
+                w = ncm_watch.Watcher(cfg)
+                w.scan_once()
+                produced = list((src / "out").glob("*.ogg"))
+                self.assertEqual(len(produced), 1)
+                self.assertEqual(produced[0].read_bytes()[:4], b"OggS")
+        finally:
+            if old is None:
+                os.environ.pop("KGM_V4_SLOT_KEYS", None)
+            else:
+                os.environ["KGM_V4_SLOT_KEYS"] = old
+
     def test_scan_finds_all_supported_suffixes(self):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td)

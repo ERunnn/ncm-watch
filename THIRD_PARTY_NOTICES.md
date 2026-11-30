@@ -114,6 +114,40 @@ SOFTWARE.
 
 ---
 
+## libparakeet — 喜马拉雅 / 咪咕 / 酷狗 v4 算法来源
+
+- 来源：https://github.com/suisei/libparakeet
+- 使用位置：`vendor/music_unlock/formats/extra.py`（喜马拉雅 x2m/x3m、咪咕 mg3d）、`vendor/music_unlock/formats/kgm_v4.py`（酷狗 KGM v4）
+- 许可：MIT（Copyright (c) 2022 Jixun Wu）
+- 用途：算法移植为本项目的纯 Python 实现（C++ → Python），测试向量沿用其 fixture
+- 本地改动：全部改写为 Python 标准库实现（无 C++ 依赖、无第三方运行时）；`vendor/music_unlock/assets/kgm_v4_*.bin` 为其 MIT 测试用密钥表
+
+```
+MIT License
+
+Copyright (c) 2022 Jixun Wu
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
 ## Pillow — 仅供源码模式读取封面尺寸
 
 - 来源：https://python-pillow.org/
