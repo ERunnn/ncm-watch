@@ -10,9 +10,9 @@
 [![Last commit](https://img.shields.io/github/last-commit/ERunnn/ncm-watch?style=flat-square)](https://github.com/ERunnn/ncm-watch/commits/main)
 [![Size](https://img.shields.io/github/repo-size/ERunnn/ncm-watch?style=flat-square&color=green)](https://github.com/ERunnn/ncm-watch)
 
-> 下载完的歌，交给它自己变成能播的。
+> **ncm 自动转换工具** —— 下载完的歌，交给它自己变成能播的。
 
-盯着网易云音乐的下载目录，发现新增 `.ncm` 就自动解出音频、按你选的格式转码、把标签封面一起搬好。Windows 后台常驻——无窗口、无托盘图标、崩溃自重启、开机自启。
+ncm 自动转换工具：盯着网易云音乐的下载目录，一旦发现新增的 `.ncm` 文件，就自动解密成能播放的音频，并按你指定的格式转码（默认原样输出，也可统一转成 MP3 / FLAC / WAV / OGG），标签、封面、专辑信息原样保留。Windows 后台常驻——无窗口、无托盘图标、崩溃自重启、开机自启。
 
 **下载一首歌，几秒后同目录里出现能拖进任何播放器的 mp3 / flac。**
 
