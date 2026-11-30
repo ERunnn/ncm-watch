@@ -5,6 +5,10 @@
 [![Release](https://img.shields.io/github/v/release/ERunnn/ncm-watch?style=flat-square)](https://github.com/ERunnn/ncm-watch/releases/latest)
 [![License](https://img.shields.io/github/license/ERunnn/ncm-watch?style=flat-square)](https://github.com/ERunnn/ncm-watch/blob/main/LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-blue?style=flat-square)](https://github.com/ERunnn/ncm-watch#项目简介)
+[![Python](https://img.shields.io/badge/python-3.12-3776AB?style=flat-square)](https://github.com/ERunnn/ncm-watch#获取与运行)
+[![Downloads](https://img.shields.io/github/downloads/ERunnn/ncm-watch/total?style=flat-square&color=orange)](https://github.com/ERunnn/ncm-watch/releases)
+[![Last commit](https://img.shields.io/github/last-commit/ERunnn/ncm-watch?style=flat-square)](https://github.com/ERunnn/ncm-watch/commits/main)
+[![Size](https://img.shields.io/github/repo-size/ERunnn/ncm-watch?style=flat-square&color=green)](https://github.com/ERunnn/ncm-watch)
 
 > 下载完的歌，交给它自己变成能播的。
 
