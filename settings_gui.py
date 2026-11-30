@@ -309,11 +309,12 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     ttk.Label(card1, text="目录", style="Title.TLabel").grid(row=0, column=0, columnspan=3, sticky="w")
 
     ttk.Label(card1, text="监控目录", style="Card.TLabel").grid(row=1, column=0, sticky="w", pady=(10, 0))
+
     ttk.Entry(card1, textvariable=watch, style="Card.TEntry", width=38).grid(
         row=1, column=1, sticky="ew", padx=(14, 8), pady=(10, 0))
     ttk.Button(card1, text="浏览…", style="Browse.TButton", width=6,
-               command=lambda: browse(watch, "选择网易云下载目录")).grid(row=1, column=2, pady=(10, 0))
-    ttk.Label(card1, text="留空则自动探测常见网易云下载位置", style="Hint.TLabel").grid(
+               command=lambda: browse(watch, "选择音乐平台的下载目录")).grid(row=1, column=2, pady=(10, 0))
+    ttk.Label(card1, text="支持网易云 / QQ 音乐 / 酷狗 / 酷我等；留空自动探测", style="Hint.TLabel").grid(
         row=2, column=1, columnspan=2, sticky="w", padx=(14, 0), pady=(2, 0))
 
     ttk.Label(card1, text="输出目录", style="Card.TLabel").grid(row=3, column=0, sticky="w", pady=(12, 0))
@@ -397,7 +398,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
                 root,
                 "已开始运行",
                 "设置已保存，程序已经在后台开始监控。\n\n"
-                "现在去网易云音乐下载一首歌试试：几秒后，同目录（或你指定的输出目录）"
+                "现在去音乐平台下载一首歌试试：几秒后，同目录（或你指定的输出目录）"
                 "里就会出现转换好的音频。\n\n"
                 "以后想改设置，再双击这个程序即可。",
             )

@@ -44,11 +44,20 @@ if not FROZEN:
     sys.path.insert(0, str(BUNDLE_DIR / "vendor"))
 
 from ncmdump import NeteaseCloudMusicFile  # noqa: E402
+from music_unlock.core import decrypt_bytes as unlock_decrypt  # noqa: E402
+from music_unlock.formats import DecryptError as UnlockError, _ENCRYPTED_SUFFIXES  # noqa: E402
+from music_unlock.sniff import sniff_audio  # noqa: E402
 import transcode  # noqa: E402
 
 LOG = logging.getLogger("ncm-watch")
 DEFAULT_CONFIG = APP_DIR / "config.json"
 LOG_FILE = APP_DIR / "ncm-watch.log"
+
+# 26 encrypted suffixes understood by music-unlock. .ncm stays on the original
+# ncmdump-py path (tested, cover recovery); the rest go through the new backend.
+ENCRYPTED_SUFFIXES = tuple(sorted(
+    s for s in _ENCRYPTED_SUFFIXES if s.lower() != ".ncm"))
+ALL_ENCRYPTED_SUFFIXES = ENCRYPTED_SUFFIXES + (".ncm",)
 
 OUTPUT_FORMATS = ("all", "mp3", "flac", "wav", "ogg", "m4a")
 DEFAULT = {
@@ -277,10 +286,20 @@ class Watcher:
         return True
 
     def iter_ncm(self):
+        """Yield every supported encrypted audio file (ncm + music-unlock formats)."""
         if not self.watch_dir.is_dir():
             return
-        pattern = "**/*.ncm" if self.cfg["recursive"] else "*.ncm"
-        yield from self.watch_dir.glob(pattern)
+        seen: set[Path] = set()
+        candidates = self.watch_dir.rglob("*") if self.cfg["recursive"] else self.watch_dir.iterdir()
+        for path in candidates:
+            if not path.is_file() or path.name.startswith("."):
+                continue
+            if path.suffix.lower() not in ALL_ENCRYPTED_SUFFIXES:
+                continue
+            if path in seen:
+                continue
+            seen.add(path)
+            yield path
 
     def scan_once(self) -> None:
         for path in self.iter_ncm():
@@ -315,20 +334,43 @@ class Watcher:
         self.done.add(key)
         self._convert(path)
 
-    def _convert(self, path: Path) -> None:
-        try:
+    def _decrypt_to(self, path: Path, staging: Path) -> str:
+        """Decrypt `path` into `staging` (without suffix); return the real format.
+
+        .ncm keeps the original ncmdump-py path (metadata + cover recovery).
+        All other encrypted suffixes go through music-unlock (MIT, stdlib only).
+        """
+        if path.suffix.lower() == ".ncm":
             ncm = NeteaseCloudMusicFile(path).decrypt()
-        except Exception as exc:
+            fmt = ncm.music_metadata.format.lower()
+            if not re.fullmatch(r"[a-z0-9]{2,5}", fmt):
+                raise ValueError(f"元数据里的格式字段非法（{fmt!r}）")
+            ncm.dump_music(staging)
+            return fmt
+
+        result = unlock_decrypt(path.read_bytes(), path.suffix)
+        fmt = (sniff_audio(result.data) or result.ext or "").lstrip(".").lower()
+        if not re.fullmatch(r"[a-z0-9]{2,5}", fmt):
+            raise ValueError(f"无法识别解密后的音频格式（{fmt!r}）")
+        staged = staging.with_suffix("." + fmt)
+        staged.write_bytes(result.data)
+        return fmt
+
+    def _convert(self, path: Path) -> None:
+        # staging must exist before we know the format, so use a neutral path
+        stage_root = (self.output_dir or path.parent) / "_ncmwatch_staging"
+        stage_root.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            fmt = self._decrypt_to(path, stage_root)
+        except (UnlockError, ValueError, OSError) as exc:
             self.failed += 1
             LOG.error("解密失败 %s: %s", path, exc)
             LOG.debug("解密失败堆栈", exc_info=True)
             return
-
-        fmt = ncm.music_metadata.format.lower()
-        # Never trust a metadata string as a path component.
-        if not re.fullmatch(r"[a-z0-9]{2,5}", fmt):
+        except Exception as exc:
             self.failed += 1
-            LOG.error("元数据里的格式字段非法（%r），跳过 %s", fmt, path)
+            LOG.error("解密失败 %s: %s", path, exc)
+            LOG.debug("解密失败堆栈", exc_info=True)
             return
 
         wanted = self.cfg["output_format"]
@@ -356,20 +398,18 @@ class Watcher:
             return
 
         try:
-            # dump_music() calls Path.with_suffix() internally, and pathlib treats
-            # the LAST dot of the name as the extension: "X (feat. Y)" would become
-            # "X (feat.flac". Decrypt into a dot-free staging name, then move it.
-            staging_name = "_ncmwatch_staging"
-            staging_path = out_dir / (staging_name + "." + fmt)
-            try:
-                if staging_path.exists():
-                    staging_path.unlink()
-            except OSError:
-                pass
+            # Both backends wrote the decrypted audio to a dot-free staging name.
+            # pathlib treats the last dot in a song name as a suffix ("feat. X"),
+            # so never derive the staging path from the user's filename.
+            staged = stage_root.with_suffix("." + fmt)
+            if not staged.exists() or staged.stat().st_size == 0:
+                self.failed += 1
+                LOG.error("转换结果为空 %s -> %s", path, staged)
+                return
 
             if transcoding:
                 # decrypt to the original format first, then re-encode
-                written = ncm.dump_music(out_dir / staging_name)
+                written = staged
                 if not written.exists() or written.stat().st_size == 0:
                     self.failed += 1
                     LOG.error("转换结果为空 %s -> %s", path, written)
@@ -388,7 +428,7 @@ class Watcher:
                     LOG.error("转码失败 %s: %s，已保留原格式 %s", path.name, exc, fmt)
                     written = final
             else:
-                written = ncm.dump_music(out_dir / staging_name)
+                written = staged
                 if written != out_path:
                     written.replace(out_path)
                 written = out_path
@@ -402,6 +442,13 @@ class Watcher:
             self.failed += 1
             LOG.error("转换结果为空 %s -> %s", path, written)
             return
+
+        # remove any leftover staging file (e.g. transcode replaced it, or the
+        # decrypt extension differed from what we expected)
+        try:
+            staged.unlink(missing_ok=True)
+        except OSError:
+            pass
 
         self.converted += 1
         if transcoding:

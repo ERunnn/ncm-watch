@@ -318,6 +318,42 @@ class WatcherTest(unittest.TestCase):
         finally:
             root.destroy()
 
+    def test_multi_platform_samples(self):
+        """Official vectors for QMC / KGM must flow through the whole watcher."""
+        samples = ROOT / "samples"
+        if not samples.is_dir():
+            self.skipTest("samples/ not present")
+        cases = (
+            ("qmc0_static_raw.bin", "qmc0", "qmc0_static_target.bin"),
+            ("test_kugou_kgm.dat", "kgm", "test_kugou_kgm_right.dat"),
+        )
+        for raw_name, suffix, expected_name in cases:
+            with self.subTest(format=suffix):
+                with tempfile.TemporaryDirectory() as td:
+                    src = Path(td)
+                    (src / f"song.{suffix}").write_bytes((samples / raw_name).read_bytes())
+                    out = src / "out"
+                    cfg = dict(ncm_watch.DEFAULT)
+                    cfg.update(watch_dir=str(src), output_dir=str(out), stable_checks=1)
+                    watcher = ncm_watch.Watcher(cfg)
+                    watcher.scan_once()
+                    self.assertEqual((watcher.converted, watcher.failed), (1, 0))
+                    produced = list(out.iterdir())
+                    self.assertEqual(len(produced), 1, produced)
+                    expected = (samples / expected_name).read_bytes()
+                    self.assertIn(expected[:32], produced[0].read_bytes()[:4096])
+
+    def test_scan_finds_all_supported_suffixes(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            for suffix in ("ncm", "qmc0", "kgm", "kwm", "mflac", "mgg", "vpr"):
+                (src / f"a.{suffix}").write_bytes(b"x")
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg.update(watch_dir=str(src), stable_checks=1)
+            watcher = ncm_watch.Watcher(cfg)
+            found = {p.suffix.lower() for p in watcher.iter_ncm()}
+            self.assertTrue({".ncm", ".qmc0", ".kgm", ".kwm", ".mflac", ".mgg", ".vpr"} <= found)
+
     def test_cli_once_mode_converts_immediately(self):
         """--once must dump existing files in a single pass (stability wait disabled)."""
         import subprocess

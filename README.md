@@ -10,9 +10,9 @@
 [![Last commit](https://img.shields.io/github/last-commit/ERunnn/ncm-watch?style=flat-square)](https://github.com/ERunnn/ncm-watch/commits/main)
 [![Size](https://img.shields.io/github/repo-size/ERunnn/ncm-watch?style=flat-square&color=green)](https://github.com/ERunnn/ncm-watch)
 
-> **ncm 自动转换工具** —— 下载完的歌，交给它自己变成能播的。
+> **音乐自动转换工具** —— 下载完的歌，交给它自己变成能播的。
 
-ncm 自动转换工具：盯着网易云音乐的下载目录，一旦发现新增的 `.ncm` 文件，就自动解密成能播放的音频，并按你指定的格式转码（默认原样输出，也可统一转成 MP3 / FLAC / WAV / OGG），标签、封面、专辑信息原样保留。Windows 后台常驻——无窗口、无托盘图标、崩溃自重启、开机自启。
+音乐自动转换工具：盯着音乐平台的下载目录，一旦发现新增的加密音频文件（`.ncm` / `.qmc` / `.kgm` / `.kwm` / `.mflac` / `.mgg` 等），就自动解密成能播放的音频，并按你指定的格式转码（默认原样输出，也可统一转成 MP3 / FLAC / WAV / OGG），标签、封面、专辑信息原样保留。Windows 后台常驻——无窗口、无托盘图标、崩溃自重启、开机自启。
 
 **下载一首歌，几秒后同目录里出现能拖进任何播放器的 mp3 / flac。**
 
@@ -49,7 +49,7 @@ ncm 自动转换工具：盯着网易云音乐的下载目录，一旦发现新�
 
 | | |
 | --- | --- |
-| **做什么** | 监控下载目录 → 发现新 `.ncm` → 解密 → 按需转码 → 搬运标签封面 → 输出到指定目录 |
+| **做什么** | 监控下载目录 → 发现新加密音频 → 解密 → 按需转码 → 搬运标签封面 → 输出到指定目录 |
 | **平台** | Windows 10/11 桌面程序，单文件 exe（约 14 MB）或 Python 源码 |
 | **不做什么** | 不下载音乐、不联网、不上传文件、不做「无损升频」这类假提升、不跨平台 |
 
@@ -59,7 +59,7 @@ ncm 自动转换工具：盯着网易云音乐的下载目录，一旦发现新�
 
 **监控** 轮询目录（默认 2 秒）· 文件大小 + mtime 连续两次一致才动手 · 子目录可选 · 单次扫描模式 `--once`
 
-**解密** `ncmdump-py` 解 AES 密钥段 + RC4 音频流，还原原始音频与元数据
+**解密** `.ncm` 走 `ncmdump-py`（AES 密钥段 + RC4，含封面补抓）；QQ 音乐 `.qmc` / `.mflac` / `.mgg`、酷狗 `.kgm` / `.vpr`、酷我 `.kwm` 走 `music-unlock`（MIT，纯标准库，已用官方向量验证）
 
 **转码** 「默认格式」原样输出；或统一转成 **MP3**（lameenc，320 kbps）/ **FLAC** / **WAV** / **OGG**（libsndfile 直写）。不需要 ffmpeg
 
@@ -121,7 +121,7 @@ python ncm_watch.py --once --watch-dir D:\xxx --output-dir D:\yyy   # 命令行�
 python settings_gui.py config.json  # 单独打开设置窗做测试
 ```
 
-依赖已在 `vendor/` 内（ncmdump / mutagen / pycryptodome / lameenc），`lib/libsndfile_x64.dll` 是转码内核，**都不需要另装**。
+依赖已在 `vendor/` 内（ncmdump / music-unlock / mutagen / pycryptodome / lameenc），`lib/libsndfile_x64.dll` 是转码内核，**都不需要另装**。
 
 **环境**：Windows 10/11；打包与转码需要 Python 3.12（`lameenc` 是 cp312 扩展；3.13 可跑解密但不能转码）。
 
@@ -132,6 +132,7 @@ py -3.12 -m PyInstaller --onefile --noconsole --name ncm-watch ^
   --icon "assets/ncm-watch.ico" --paths vendor ^
   --add-data "compat;compat" --add-data "assets/icon32.b64;assets" ^
   --add-data "assets/qr_wechat.png;assets" --add-data "assets/qr_alipay.png;assets" ^
+  --add-data "vendor/music_unlock/assets;music_unlock/assets" ^
   --add-binary "lib/libsndfile_x64.dll;lib" ^
   --exclude-module rich --exclude-module markdown_it --exclude-module mdurl ^
   --exclude-module pygments --exclude-module PIL ncm_watch.py
@@ -142,7 +143,7 @@ py -3.12 -m PyInstaller --onefile --noconsole --name ncm-watch ^
 ### 使用流程
 
 ```
-① 双击 exe → ② 确认目录与格式 → ③ 点「保存并启动」→ ④ 去网易云下载 → ⑤ 几秒后音频出现
+① 双击 exe → ② 确认目录与格式 → ③ 点「保存并启动」→ ④ 去音乐平台下载 → ⑤ 几秒后音频出现
 ```
 
 想改设置：**再双击同一个 exe** 即可，后台会自动换配置。

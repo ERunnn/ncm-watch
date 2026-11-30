@@ -79,6 +79,41 @@ SOFTWARE.
 
 ---
 
+## music-unlock — QQ 音乐 / 酷狗 / 酷我 解密内核
+
+- 来源：https://github.com/zqy857/music-unlock
+- 版本：0.2.0
+- 使用位置：`vendor/music_unlock/`（含 `assets/kugou_key.xz`）
+- 许可：MIT（全文见 `THIRD_PARTY_music-unlock.txt`）
+- 用途：解密 QQ 音乐 QMC 系列（map / 静态表 / RC4）、酷狗 KGM/KGMA/VPR、酷我 KWM 等加密音频，输出原始流
+- 本地改动：无（原样 vendor）
+
+```
+MIT License
+
+Copyright (c) 2026 zqy857
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
 ## Pillow — 仅供源码模式读取封面尺寸
 
 - 来源：https://python-pillow.org/

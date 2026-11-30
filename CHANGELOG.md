@@ -2,6 +2,19 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [Unreleased]
+
+### 新增
+
+- **多平台支持**：除网易云 `.ncm` 外，新增 QQ 音乐 `.qmc0/.qmc2/.qmc3/.qmcflac/.qmcogg/.tkm/.mflac/.mgg`、酷狗 `.kgm/.kgma/.vpr/.kgg`、酷我 `.kwm` 等 25 种加密后缀；同一套后台监控、转码、标签封面搬运链路复用。
+- 新格式解密后端为 [music-unlock](https://github.com/zqy857/music-unlock)（MIT，纯 Python 标准库），已 vendor 到 `vendor/music_unlock/`，无需额外安装。
+- 测试新增 2 项：QMC0 / KGM 官方向量经完整 watcher 链路解密并输出；扫描器覆盖全部 26 种加密后缀。
+
+### 已知限制
+
+- 酷狗 `.kgm` v4（新版，密钥来自 `KGMusicV3.db` SQLCipher 库）暂不支持；旧版 v3 完整支持。
+- 喜马拉雅 `.x2m/.x3m`、咪咕 `.mg3d` 暂无可离线打包的 Python 实现，未纳入。
+
 ## [1.0.0] — 2026-11-30
 
 首个可用版本。
