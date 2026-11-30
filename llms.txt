@@ -39,7 +39,7 @@ ncm-watch 常驻后台盯着这个目录：文件写完（两次轮询大小一�
 - 图形/后台程序：Windows 单文件 exe（`dist/ncm-watch.exe`，约 14 MB，双击弹设置窗）
 - 源码运行：`python ncm_watch.py --once`（需先用 `pip install --target vendor` 装依赖，或直接用 vendor 里已有的）
 - 环境：Windows 10/11，Python 3.12（打包用 3.12；vendor 内 `lameenc` 为 cp312 扩展）
-- 自检：`python selftest.py`（14 项，含真实音频转码与标签搬运）
+- 自检：`python selftest.py`（16 项，含真实音频转码、标签搬运、带点歌名文件名）
 - 打包：`build.bat` 或 `py -3.12 -m PyInstaller ...`（见 README）
 
 ## 关键词

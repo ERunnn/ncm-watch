@@ -157,7 +157,7 @@ py -3.12 -m PyInstaller --onefile --noconsole --name ncm-watch ^
 
 ## 附录
 
-- **自检**：`python selftest.py`（14 项，含真实音频转码、标签封面搬运、m4a 兜底、配置热重载）
+- **自检**：`python selftest.py`（16 项，含真实音频转码、标签封面搬运、带点歌名文件名、m4a 兜底、配置热重载）
 - **目录**：`ncm_watch.py`（监控与守护）、`transcode.py`（libsndfile + lameenc 转码与标签搬运）、`settings_gui.py`（设置窗与弹窗）、`compat/`（Python 3.13 的 `imghdr` 兼容层）、`vendor/`（依赖）、`lib/`（libsndfile dll）、`tests/`、`docs/`（截图）、`tools/`
 - **配置字段**：见下表
 - **给 AI 的说明**：[llms.txt](llms.txt)
