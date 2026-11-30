@@ -1,12 +1,9 @@
 # -*- coding: utf-8 -*-
-"""原版 logo 生成图标：只把圆角最外那圈浅白描边换成纯红。
+"""裁掉圆角那圈白描边（设为透明），不是给它改颜色。
 
-实测原图（256px）：圆角对角线最外 2px 是 (236,236,234)、(234,244,242) 这类接近
-纯白的描边，第 3px 起才是纯红 (255,4,4)。所以问题不是"羽化"，是设计里就带了一条
-白描边。
-
-处理只做一件事：在形状边缘 3px 环带内，把偏白的像素换成纯红，alpha 保持原值
-（这样抗锯齿还在，不会出现毛刺或色带）。音符在图形内部，不受影响。
+原图圆角最外 2px 是 (236,236,234) 这类接近纯白的描边。做法很直接：
+在形状边缘的环带里，凡是偏白的像素一律变透明——等于沿轮廓把这圈白"剪"掉，
+剩下的红块边缘就是纯红。不涂色、不重绘、不缩放，形状随原始 alpha 自然内缩。
 """
 import base64
 import io
@@ -16,34 +13,31 @@ from PIL import Image, ImageChops, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "assets" / "logo.png"
-RED = (255, 4, 4)      # 原图红底实测值
-WHITE_MIN = 160        # min(r,g,b) 高于此值视为白描边
-BAND = 3               # 环带宽度（px）
+WHITE_MIN = 150      # min(r,g,b) 高于此值算白描边
+BAND = 4             # 只处理形状边缘 4px 以内的像素（音符在内部，不受影响）
 
 im = Image.open(SRC).convert("RGBA")
 W, H = im.size
 
 alpha = im.getchannel("A")
-shape = alpha.point(lambda v: 255 if v > 60 else 0)
+shape = alpha.point(lambda v: 255 if v > 40 else 0)
 inner = shape.filter(ImageFilter.MinFilter(2 * BAND + 1))
 ring = ImageChops.subtract(shape, inner)
 
 px = im.load()
 ring_px = ring.load()
-fixed = 0
+cut = 0
 for y in range(H):
     for x in range(W):
         if not ring_px[x, y]:
             continue
         r, g, b, a = px[x, y]
-        if a == 0:
-            continue
-        if min(r, g, b) > WHITE_MIN:          # 这就是那条白描边
-            px[x, y] = (*RED, a)
-            fixed += 1
+        if a and min(r, g, b) > WHITE_MIN:
+            px[x, y] = (0, 0, 0, 0)     # 裁掉
+            cut += 1
 
 im.save(SRC, optimize=True)
-print(f"logo.png -> {im.size}, 白描边像素替换 {fixed} 个")
+print(f"logo.png -> {im.size}, 裁掉白边像素 {cut} 个")
 
 sizes = [(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (24, 24), (16, 16)]
 im.save(ROOT / "assets" / "ncm-watch.ico", format="ICO", sizes=sizes)
