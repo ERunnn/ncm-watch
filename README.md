@@ -12,19 +12,7 @@
 
 **下载一首歌，几秒后同目录里出现能拖进任何播放器的 mp3 / flac。**
 
-**输入**：网易云下载的三个 `.ncm`（19.0 / 16.8 / 28.2 MB）
-
-![before](docs/demo-before.png)
-
-**输出模式 A · 默认格式**（原样解出，零重编码、零损失；无损歌得到 FLAC，码率 1000 kbps 以上）
-
-![default](docs/demo-after-default.png)
-
-**输出模式 B · 统一转成 MP3**（真重编码 320 kbps，标签、封面、专辑信息原样保留；体积约为四分之一）
-
-![mp3](docs/demo-after-mp3.png)
-
-以下是同一批 `.ncm` 在两种设置下的结果，实际使用时两种模式可以分别指定输出目录。
+![demo](docs/demo-after-mp3.png)
 
 **English** — *ncm-watch* is a Windows tray-less background watcher for Netease Cloud Music downloads: it detects new `.ncm` files, decrypts them, optionally re-encodes to mp3 / flac / wav / ogg, and moves tags + cover art over. Python + tkinter, no ffmpeg. **你可能在找**：ncm 转 mp3 · ncm 转 flac · 网易云下载自动转换 · ncm 解密工具 · 后台监控下载目录
 
@@ -64,6 +52,24 @@
 **保活** 守护进程 + 工作进程（挂了 5 秒内拉起）· Windows 互斥锁（禁止双开）· 配置热重载 · 开机自启（HKCU Run，带静默标志）
 
 **设置** tkinter 单页窗口：目录、输出格式、三个开关；自动填入探测到的网易云下载路径
+
+### 效果
+
+用三首真实下载的无损歌做演示，同一批 `.ncm`（19.0 / 16.8 / 28.2 MB），跑两种输出模式。
+
+**输入** —— 网易云下载目录里的 `.ncm`：
+
+![before](docs/demo-before.png)
+
+**输出 A · 默认格式** —— 原样解出，零重编码、零损失；无损歌得到 FLAC（码率 1000 kbps 以上）：
+
+![default](docs/demo-after-default.png)
+
+**输出 B · 统一转成 MP3** —— 真重编码 320 kbps，标签、封面、专辑信息原样保留，体积约为四分之一：
+
+![mp3](docs/demo-after-mp3.png)
+
+两种模式可以分别指定输出目录；上表是同一批歌在同一目录下的对照。
 
 ### 三个容易忽略的细节
 
