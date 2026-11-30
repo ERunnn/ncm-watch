@@ -5,3 +5,6 @@ build/
 dist/
 *.spec
 .tmp*/
+
+# 演示视频不入库（体积大）
+*.mp4
