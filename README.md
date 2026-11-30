@@ -24,6 +24,10 @@ ncm 自动转换工具：盯着网易云音乐的下载目录，一旦发现新�
 
 ![result](docs/demo-after-mp3.png)
 
+**③ 完整流程录屏**（网易云点下载 → 后台自动转换 → 音频出现）
+
+<video src="https://github.com/ERunnn/ncm-watch/raw/main/docs/demo-flow.mp4" controls width="640"></video>
+
 **English** — *ncm-watch* is a Windows tray-less background watcher for Netease Cloud Music downloads: it detects new `.ncm` files, decrypts them, optionally re-encodes to mp3 / flac / wav / ogg, and moves tags + cover art over. Python + tkinter, no ffmpeg. **你可能在找**：ncm 转 mp3 · ncm 转 flac · 网易云下载自动转换 · ncm 解密工具 · 后台监控下载目录
 
 ## 目录
