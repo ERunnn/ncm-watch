@@ -1,0 +1,11 @@
+# 运行时依赖已随 vendor/ 提供（离线可用）。本文件仅列出上游包与版本，
+# 供审阅、重建 vendor 或升级依赖时参考：
+#   pip install --target vendor -r requirements.txt
+ncmdump-py==1.1.6
+pycryptodome>=3.20
+mutagen>=1.47
+lameenc==1.9.0
+# soundfile 只用来取它内置的 libsndfile dll（复制到 lib/ 后即可删除该包）
+soundfile==0.14.0
+# 可选：源码模式读取 FLAC 封面尺寸；打包时已 --exclude-module PIL
+pillow>=10.0

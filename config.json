@@ -1,0 +1,11 @@
+{
+  "watch_dir": "",
+  "output_dir": "",
+  "output_format": "all",
+  "delete_source": false,
+  "recursive": true,
+  "poll_interval": 2.0,
+  "stable_checks": 2,
+  "net_timeout": 5,
+  "autostart": true
+}

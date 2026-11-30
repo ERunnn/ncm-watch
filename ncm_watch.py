@@ -1,0 +1,538 @@
+# -*- coding: utf-8 -*-
+"""ncm-watch: watch a Netease Cloud Music download folder and decrypt new .ncm files.
+
+The decrypting engine is ncmdump-py (MIT). This file is only the watching shell:
+poll -> wait until the file stops growing -> decrypt -> log -> optional delete source.
+
+Modes:
+    (default)              double-click: open the settings window, then run as daemon
+    --autostart-launch     launched by HKCU Run: silent daemon, never opens a window
+    --worker               worker: internal mode, does the actual watching
+    --foreground           single process, no daemon (debugging)
+    --once                 scan existing files once and exit (backfill / tests)
+
+In a PyInstaller build, config.json and ncm-watch.log live next to the .exe,
+while the bundled vendor/ and compat/ are read from the temporary _MEIPASS dir.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+FROZEN = getattr(sys, "frozen", False)
+if FROZEN:
+    BUNDLE_DIR = Path(sys._MEIPASS)                    # type: ignore[attr-defined]
+    APP_DIR = Path(sys.executable).resolve().parent    # where the .exe lives
+else:
+    BUNDLE_DIR = Path(__file__).resolve().parent
+    APP_DIR = BUNDLE_DIR
+
+# compat must be on sys.path for Python 3.13+ (stdlib imghdr was removed).
+# In source mode, vendor/ holds ncmdump-py installed with pip --target.
+# In a PyInstaller build, vendor/ is analysed at build time (--paths vendor)
+# and bundled into the archive, so only the compat shim needs a path entry.
+sys.path.insert(0, str(BUNDLE_DIR / "compat"))
+if not FROZEN:
+    sys.path.insert(0, str(BUNDLE_DIR / "vendor"))
+
+from ncmdump import NeteaseCloudMusicFile  # noqa: E402
+import transcode  # noqa: E402
+
+LOG = logging.getLogger("ncm-watch")
+DEFAULT_CONFIG = APP_DIR / "config.json"
+LOG_FILE = APP_DIR / "ncm-watch.log"
+
+OUTPUT_FORMATS = ("all", "mp3", "flac", "wav", "ogg", "m4a")
+DEFAULT = {
+    "watch_dir": "",          # empty = auto-detect common Netease download folders
+    "output_dir": "",         # empty = write next to the .ncm file
+    "output_format": "all",   # "all" = keep original; otherwise filter by extension
+    "delete_source": False,   # opt-in; the settings window warns before enabling
+    "recursive": True,        # watch subfolders too
+    "poll_interval": 2.0,     # seconds between scans
+    "stable_checks": 2,       # consecutive scans with unchanged size+mtime before dumping
+    "net_timeout": 5,         # network timeout (used when engine fetches a missing cover)
+    "autostart": True,        # packaged builds register themselves in HKCU Run on start
+}
+
+
+def setup_log() -> None:
+    if LOG.handlers:
+        return
+    LOG.setLevel(logging.INFO)
+    fmt = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", "%Y-%m-%d %H:%M:%S")
+
+    # pythonw / PyInstaller --noconsole give us no stdout at all.
+    if sys.stdout is not None:
+        stream = logging.StreamHandler(sys.stdout)
+        stream.setFormatter(fmt)
+        LOG.addHandler(stream)
+
+    try:
+        file_handler = logging.FileHandler(LOG_FILE, encoding="utf-8")
+        file_handler.setFormatter(fmt)
+        LOG.addHandler(file_handler)
+    except OSError as exc:
+        LOG.warning("无法写日志文件 %s: %s", LOG_FILE, exc)
+
+
+def load_config(path: Path, quiet: bool = False) -> dict:
+    cfg = dict(DEFAULT)
+    if path.exists():
+        try:
+            user = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            LOG.warning("配置文件 %s 读取失败，使用默认配置: %s", path, exc)
+        else:
+            unknown = set(user) - set(DEFAULT)
+            if unknown:
+                LOG.warning("配置文件里有未知字段（已忽略）: %s", ", ".join(sorted(unknown)))
+            cfg.update({k: v for k, v in user.items() if k in DEFAULT})
+    elif not quiet:
+        LOG.warning("配置文件 %s 不存在，使用默认配置", path)
+    fmt = str(cfg.get("output_format", "all")).lower()
+    if fmt not in OUTPUT_FORMATS:
+        LOG.warning("output_format 配置无效（%r），按 all 处理", fmt)
+        cfg["output_format"] = "all"
+    else:
+        cfg["output_format"] = fmt
+    return cfg
+
+
+def set_autostart(enabled: bool) -> None:
+    """Add/remove the HKCU Run entry for silent login launch (no admin rights)."""
+    if not FROZEN:
+        return  # source runs never touch the registry
+    try:
+        import winreg
+    except ImportError:
+        return
+    exe = str(Path(sys.executable).resolve())
+    value = f'"{exe}" --autostart-launch'
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Run",
+            0,
+            winreg.KEY_SET_VALUE,
+        ) as key:
+            if enabled:
+                winreg.SetValueEx(key, "ncm-watch", 0, winreg.REG_SZ, value)
+                LOG.info("已注册开机自启: %s", value)
+            else:
+                try:
+                    winreg.DeleteValue(key, "ncm-watch")
+                    LOG.info("已取消开机自启")
+                except FileNotFoundError:
+                    pass
+    except OSError as exc:
+        LOG.warning("修改开机自启失败: %s", exc)
+
+
+def setup_autostart() -> None:
+    set_autostart(True)
+
+
+def guess_watch_dir() -> Path | None:
+    """Best-effort detection of common Netease Cloud Music download folders."""
+    home = Path.home()
+    local = Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local"))
+    candidates = [
+        Path("C:/CloudMusic/VipSongsDownload"),   # stock install dir, VIP song (.ncm) downloads
+        local / "Netease" / "CloudMusic" / "CloudMusic" / "song",
+        home / "Music" / "网易云音乐",
+        home / "Music" / "Netease Cloud Music",
+    ]
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def worker_command() -> list[str]:
+    """Command that re-launches this program in worker mode."""
+    if FROZEN:
+        return [sys.executable, "--worker"]
+    return [sys.executable, str(Path(__file__).resolve()), "--worker"]
+
+
+def acquire_daemon_lock():
+    """Windows mutex so only one daemon can run at a time."""
+    if sys.platform != "win32":
+        return object()
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+        kernel32.GetLastError.restype = ctypes.c_uint32
+        mutex = kernel32.CreateMutexW(None, False, "ncm-watch-daemon-v1")
+        if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            return None
+        return mutex  # keep the handle alive for the whole daemon lifetime
+    except Exception as exc:
+        LOG.warning("单实例锁不可用: %s", exc)
+        return object()
+
+
+def daemon_already_running() -> bool:
+    """Probe the mutex without keeping it (used by the settings window)."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        kernel32.OpenMutexW.restype = ctypes.c_void_p
+        kernel32.OpenMutexW.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_wchar_p]
+        handle = kernel32.OpenMutexW(0x100000, False, "ncm-watch-daemon-v1")  # SYNCHRONIZE
+        if not handle:
+            return False
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel32.CloseHandle(handle)
+        return True
+    except Exception:
+        return False
+
+
+def run_daemon(lock=None) -> int:
+    """Supervise a worker process, restarting it if it ever exits."""
+    if lock is None:
+        lock = acquire_daemon_lock()
+        if lock is None:
+            LOG.info("守护进程已在运行，本次启动退出")
+            return 0
+
+    LOG.info("守护模式启动，config=%s，log=%s", DEFAULT_CONFIG, LOG_FILE)
+    failures = 0
+    no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    while True:
+        try:
+            child = subprocess.Popen(worker_command(), creationflags=no_window)
+        except OSError as exc:
+            LOG.error("无法启动工作进程: %s", exc)
+            return 1
+
+        LOG.info("工作进程已启动 pid=%d", child.pid)
+        started = time.monotonic()
+        code = child.wait()
+        elapsed = time.monotonic() - started
+
+        if code == 0 and elapsed > 30:
+            failures = 0
+        else:
+            failures += 1
+        # Escalating backoff keeps a broken config from flooding the log.
+        if failures >= 30:
+            delay = 600
+        elif failures >= 5:
+            delay = 60
+        else:
+            delay = 5
+        LOG.warning("工作进程退出 (code=%s, 运行 %.1fs)，%d 秒后重启（连续第 %d 次）",
+                    code, elapsed, delay, failures)
+        time.sleep(delay)
+
+
+class Watcher:
+    def __init__(self, cfg: dict, config_path: Path | None = None) -> None:
+        self.config_path = config_path
+        self.config_mtime = self._read_mtime()
+        self.apply_config(cfg)
+        self.pending: dict[Path, tuple[int, int, int]] = {}  # path -> (size, mtime_ns, stable_count)
+        self.done: set[tuple[str, int, int]] = set()
+        self.converted = 0
+        self.failed = 0
+
+    def _read_mtime(self) -> int | None:
+        if self.config_path is None:
+            return None
+        try:
+            return self.config_path.stat().st_mtime_ns
+        except OSError:
+            return None
+
+    def apply_config(self, cfg: dict) -> None:
+        self.cfg = cfg
+        self.watch_dir = Path(cfg["watch_dir"]).expanduser()
+        self.output_dir = Path(cfg["output_dir"]).expanduser() if cfg["output_dir"] else None
+
+    def reload_if_changed(self) -> bool:
+        """Pick up settings written by a second double-click, without a restart."""
+        mtime = self._read_mtime()
+        if mtime is None or mtime == self.config_mtime:
+            return False
+        self.config_mtime = mtime
+        cfg = load_config(self.config_path, quiet=True)  # type: ignore[arg-type]
+        self.apply_config(cfg)
+        self.pending.clear()
+        LOG.info("配置已重载：监控 %s，输出格式 %s", self.watch_dir, cfg["output_format"])
+        return True
+
+    def iter_ncm(self):
+        if not self.watch_dir.is_dir():
+            return
+        pattern = "**/*.ncm" if self.cfg["recursive"] else "*.ncm"
+        yield from self.watch_dir.glob(pattern)
+
+    def scan_once(self) -> None:
+        for path in self.iter_ncm():
+            self._check(path)
+
+    def _check(self, path: Path) -> None:
+        try:
+            st = path.stat()
+        except OSError:
+            self.pending.pop(path, None)
+            return
+
+        if st.st_size == 0:  # placeholder created by the client; not written yet
+            self.pending.pop(path, None)
+            return
+
+        key = (str(path).casefold(), st.st_size, st.st_mtime_ns)
+        if key in self.done:
+            return
+
+        prev = self.pending.get(path)
+        if prev and prev[0] == st.st_size and prev[1] == st.st_mtime_ns:
+            stable_count = prev[2] + 1
+        else:
+            stable_count = 1
+        self.pending[path] = (st.st_size, st.st_mtime_ns, stable_count)
+
+        if stable_count < int(self.cfg["stable_checks"]):
+            return
+
+        self.pending.pop(path, None)
+        self.done.add(key)
+        self._convert(path)
+
+    def _convert(self, path: Path) -> None:
+        try:
+            ncm = NeteaseCloudMusicFile(path).decrypt()
+        except Exception as exc:
+            self.failed += 1
+            LOG.error("解密失败 %s: %s", path, exc)
+            LOG.debug("解密失败堆栈", exc_info=True)
+            return
+
+        fmt = ncm.music_metadata.format.lower()
+        # Never trust a metadata string as a path component.
+        if not re.fullmatch(r"[a-z0-9]{2,5}", fmt):
+            self.failed += 1
+            LOG.error("元数据里的格式字段非法（%r），跳过 %s", fmt, path)
+            return
+
+        wanted = self.cfg["output_format"]
+        target = fmt
+        transcoding = False
+        if wanted != "all" and wanted != fmt:
+            if transcode.can_transcode(fmt, wanted):
+                target = wanted
+                transcoding = True
+            else:
+                # e.g. m4a source: libsndfile cannot decode it, keep original
+                LOG.info("%s 是 %s，无法转成 %s，按原格式输出", path.name, fmt, wanted)
+
+        out_dir = self.output_dir or path.parent
+        try:
+            out_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self.failed += 1
+            LOG.error("无法创建输出目录 %s: %s", out_dir, exc)
+            return
+
+        out_path = out_dir / (path.stem + "." + target)
+        if out_path.exists() and out_path.stat().st_size > 0:
+            LOG.info("输出已存在，跳过 %s -> %s", path.name, out_path.name)
+            return
+
+        try:
+            # dump_music() calls Path.with_suffix() internally, and pathlib treats
+            # the LAST dot of the name as the extension: "X (feat. Y)" would become
+            # "X (feat.flac". Decrypt into a dot-free staging name, then move it.
+            staging_name = "_ncmwatch_staging"
+            staging_path = out_dir / (staging_name + "." + fmt)
+            try:
+                if staging_path.exists():
+                    staging_path.unlink()
+            except OSError:
+                pass
+
+            if transcoding:
+                # decrypt to the original format first, then re-encode
+                written = ncm.dump_music(out_dir / staging_name)
+                if not written.exists() or written.stat().st_size == 0:
+                    self.failed += 1
+                    LOG.error("转换结果为空 %s -> %s", path, written)
+                    return
+                try:
+                    transcode.transcode(written, out_path, target)
+                    transcode.copy_metadata(written, out_path)
+                    written.unlink()
+                    written = out_path  # final artifact is the transcoded file
+                except Exception as exc:
+                    # fall back to the original format instead of losing the song
+                    out_path.unlink(missing_ok=True)
+                    final = out_dir / (path.stem + "." + fmt)
+                    final.unlink(missing_ok=True)
+                    written.replace(final)
+                    LOG.error("转码失败 %s: %s，已保留原格式 %s", path.name, exc, fmt)
+                    written = final
+            else:
+                written = ncm.dump_music(out_dir / staging_name)
+                if written != out_path:
+                    written.replace(out_path)
+                written = out_path
+        except Exception as exc:
+            self.failed += 1
+            LOG.error("写出失败 %s: %s", path, exc)
+            LOG.debug("写出失败堆栈", exc_info=True)
+            return
+
+        if not written.exists() or written.stat().st_size == 0:
+            self.failed += 1
+            LOG.error("转换结果为空 %s -> %s", path, written)
+            return
+
+        self.converted += 1
+        if transcoding:
+            LOG.info("转换成功 %s: %s -> %s (%d bytes, 已转成 %s)",
+                     path.name, fmt, written.name, written.stat().st_size, target)
+        else:
+            LOG.info("转换成功 %s -> %s (%d bytes)", path.name, written.name, written.stat().st_size)
+
+        if self.cfg["delete_source"]:
+            try:
+                path.unlink()
+                LOG.info("已删除源文件 %s", path.name)
+            except OSError as exc:
+                LOG.warning("删除源文件失败 %s: %s", path, exc)
+
+        self._copy_lyrics(path, out_dir)
+
+    def _copy_lyrics(self, ncm_path: Path, out_dir: Path) -> None:
+        """Keep the .lrc next to the converted audio when output lives elsewhere.
+        Netease writes .lrc beside the .ncm; players only find it by same name."""
+        if out_dir == ncm_path.parent:
+            return
+        src = ncm_path.parent / (ncm_path.stem + ".lrc")
+        if not src.is_file():
+            return
+        dst = out_dir / (ncm_path.stem + ".lrc")
+        if dst.exists():
+            return
+        try:
+            dst.write_bytes(src.read_bytes())
+            LOG.info("已复制歌词 %s -> %s", src.name, dst.name)
+        except OSError as exc:
+            LOG.warning("复制歌词失败 %s: %s", src.name, exc)
+
+
+def open_settings(config_path: Path) -> bool:
+    """Show the settings window. Returns True if the user saved."""
+    from settings_gui import open_settings as _open
+    return _open(config_path, load_config(config_path, quiet=True), daemon_already_running())
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="监控网易云下载目录，自动解密新增的 .ncm 文件")
+    parser.add_argument("--config", default=str(DEFAULT_CONFIG), help="配置文件路径")
+    parser.add_argument("--once", action="store_true", help="只扫描一次后退出（补扫存量 / 测试）")
+    parser.add_argument("--foreground", action="store_true", help="前台单进程运行（调试用）")
+    parser.add_argument("--watch-dir", help="覆盖配置里的监控目录")
+    parser.add_argument("--output-dir", help="覆盖配置里的输出目录")
+    parser.add_argument("--delete-source", action="store_true", help="覆盖配置：成功后删除 .ncm")
+    parser.add_argument("--autostart-launch", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+
+    setup_log()
+
+    if not (args.worker or args.foreground or args.once):
+        if args.autostart_launch:
+            cfg = load_config(Path(args.config), quiet=True)
+            if cfg.get("autostart", True):
+                setup_autostart()
+            return run_daemon()
+        # A normal double-click opens the settings window first. Saving it writes
+        # config.json; a running worker picks the change up via mtime polling.
+        saved = open_settings(Path(args.config))
+        if not saved:
+            LOG.info("用户取消设置，退出")
+            return 0
+        lock = acquire_daemon_lock()
+        if lock is None:
+            LOG.info("后台已在运行，设置已保存并将自动生效")
+            return 0
+        cfg = load_config(Path(args.config), quiet=True)
+        if cfg.get("autostart", True):
+            setup_autostart()
+        else:
+            set_autostart(False)
+        return run_daemon(lock)
+
+    cfg = load_config(Path(args.config))
+    if args.watch_dir:
+        cfg["watch_dir"] = args.watch_dir
+    if args.output_dir:
+        cfg["output_dir"] = args.output_dir
+    if args.delete_source:
+        cfg["delete_source"] = True
+
+    if not cfg["watch_dir"]:
+        detected = guess_watch_dir()
+        if detected:
+            cfg["watch_dir"] = str(detected)
+            LOG.info("自动探测到下载目录: %s", detected)
+        else:
+            LOG.error("未找到网易云下载目录，请在设置窗口里填写 watch_dir")
+            return 2
+
+    watcher = Watcher(cfg, config_path=None if (args.watch_dir or args.output_dir) else Path(args.config))
+    if not watcher.watch_dir.is_dir():
+        LOG.error("监控目录不存在: %s", watcher.watch_dir)
+        return 2
+
+    # ncmdump-py fetches a missing album cover without its own timeout.
+    try:
+        socket.setdefaulttimeout(float(cfg["net_timeout"]))
+    except (TypeError, ValueError):
+        LOG.warning("net_timeout 配置无效，使用默认 5 秒")
+        socket.setdefaulttimeout(5)
+
+    LOG.info("开始监控 %s（输出: %s，格式: %s，间隔 %ss）",
+             watcher.watch_dir, watcher.output_dir or "与源文件同目录",
+             cfg["output_format"], cfg["poll_interval"])
+
+    if args.once:
+        # Existing files are already fully written; no need to wait for stability.
+        cfg["stable_checks"] = 1
+        watcher.cfg = cfg
+        watcher.scan_once()
+        LOG.info("单次扫描结束：成功 %d，失败 %d", watcher.converted, watcher.failed)
+        return 0
+
+    try:
+        while True:
+            watcher.reload_if_changed()
+            watcher.scan_once()
+            try:
+                time.sleep(max(0.5, float(cfg["poll_interval"])))
+            except (TypeError, ValueError):
+                time.sleep(2.0)
+    except KeyboardInterrupt:
+        LOG.info("已停止。本次运行：成功 %d，失败 %d", watcher.converted, watcher.failed)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

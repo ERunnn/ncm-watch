@@ -1,0 +1,337 @@
+# -*- coding: utf-8 -*-
+"""End-to-end checks for the watcher, using a real (synthetic) .ncm fixture."""
+from __future__ import annotations
+
+import json
+import ctypes
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import ncm_watch  # noqa: E402
+from make_sample_ncm import MUSIC_BYTES, build_sample, make_wav_bytes  # noqa: E402
+
+try:
+    import lameenc  # noqa: F401
+    HAS_LAMEENC = True
+except ImportError:
+    HAS_LAMEENC = False  # vendor ships the cp312 wheel; other interpreters skip
+
+
+class WatcherTest(unittest.TestCase):
+    def test_python313_imghdr_shim(self):
+        import imghdr
+        self.assertEqual(imghdr.what(None, b"\xff\xd8\xff\xe0"), "jpeg")
+        self.assertEqual(imghdr.what(None, b"\x89PNG\r\n\x1a\nxxxx"), "png")
+        self.assertIsNone(imghdr.what(None, b"not an image"))
+
+    def test_waits_two_scans_then_converts_and_deletes_source(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            ncm = build_sample(src / "song.ncm")
+            out = src / "out"
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg.update(watch_dir=str(src), output_dir=str(out), stable_checks=2, delete_source=True)
+            watcher = ncm_watch.Watcher(cfg)
+
+            watcher.scan_once()  # first sighting: only record size+mtime
+            self.assertEqual(list(out.glob("*.mp3")), [])
+            self.assertTrue(ncm.exists())
+
+            watcher.scan_once()  # second sighting: stable, convert
+            dumped = list(out.glob("*.mp3"))
+            self.assertEqual(len(dumped), 1, "expected exactly one mp3")
+            self.assertGreater(dumped[0].stat().st_size, 0)
+            self.assertIn(MUSIC_BYTES[16:32], dumped[0].read_bytes())
+            self.assertFalse(ncm.exists(), "delete_source should remove the .ncm")
+            self.assertEqual((watcher.converted, watcher.failed), (1, 0))
+
+            watcher.scan_once()  # must not reprocess deleted source
+            self.assertEqual(watcher.converted, 1)
+
+    def test_empty_placeholder_is_ignored(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            (src / "empty.ncm").write_bytes(b"")
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg.update(watch_dir=str(src), output_dir=str(src / "out"), stable_checks=1)
+            watcher = ncm_watch.Watcher(cfg)
+            watcher.scan_once()
+            watcher.scan_once()
+            self.assertEqual((watcher.converted, watcher.failed), (0, 0))
+
+    def test_existing_output_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            build_sample(src / "song.ncm")
+            out = src / "out"
+            out.mkdir()
+            (out / "song.mp3").write_bytes(b"already here")
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg.update(watch_dir=str(src), output_dir=str(out), stable_checks=1)
+            watcher = ncm_watch.Watcher(cfg)
+            watcher.scan_once()
+            self.assertEqual((out / "song.mp3").read_bytes(), b"already here")
+            self.assertEqual(watcher.converted, 0)
+
+    def test_flac_fixture(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            build_sample(src / "lossless.ncm", fmt="flac")
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg.update(watch_dir=str(src), output_dir=str(src / "out"), stable_checks=1)
+            watcher = ncm_watch.Watcher(cfg)
+            watcher.scan_once()
+            self.assertEqual(len(list((src / "out").glob("*.flac"))), 1)
+            self.assertEqual(watcher.failed, 0)
+
+    def _make_real_flac(self, src: Path, name: str = "song.flac") -> Path:
+        """Use our own transcoder to build a genuinely decodable FLAC."""
+        import transcode
+        wav = src / ".__raw__.wav"
+        wav.write_bytes(make_wav_bytes())
+        transcode.transcode(wav, src / name, "flac")
+        wav.unlink()
+        return src / name
+
+    def _make_real_mp3(self, src: Path, name: str = "song.mp3") -> Path:
+        import transcode
+        wav = src / ".__raw__.wav"
+        wav.write_bytes(make_wav_bytes())
+        transcode.transcode(wav, src / name, "mp3")
+        wav.unlink()
+        return src / name
+
+    def test_transcode_flac_to_mp3_keeps_tags_and_cover(self):
+        if not HAS_LAMEENC:
+            self.skipTest("lameenc wheel is cp312-only")
+            return
+        import transcode
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            real_flac = self._make_real_flac(src)
+            build_sample(src / "song.ncm", fmt="flac",
+                         music_bytes=real_flac.read_bytes())
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg.update(watch_dir=str(src), output_dir=str(src / "out"),
+                       stable_checks=1, output_format="mp3")
+            watcher = ncm_watch.Watcher(cfg)
+            watcher.scan_once()
+
+            out = list((src / "out").glob("*.mp3"))
+            self.assertEqual(len(out), 1, "must transcode flac -> mp3")
+            self.assertFalse(list((src / "out").glob("*.__src__.*")),
+                             "intermediate file must be removed")
+
+            # audio stream must be decodable
+            lib = transcode._load_libsndfile()
+            info = transcode.SF_INFO()
+            sf = lib.sf_open(str(out[0]).encode("utf-8"), transcode.SFM_READ,
+                             ctypes.byref(info))
+            self.assertTrue(sf)
+            self.assertGreater(info.frames, 0)
+            lib.sf_close(sf)
+
+            # tags and cover must be carried over from the flac
+            from mutagen.id3 import ID3
+            id3 = ID3(out[0])
+            self.assertIn("测试曲目", str(id3.getall("TIT2")[0]))
+            self.assertIn("测试艺人", str(id3.getall("TPE1")[0]))
+            self.assertTrue(id3.getall("APIC"), "cover must be carried over")
+            self.assertEqual((watcher.converted, watcher.failed), (1, 0))
+
+    def test_transcode_mp3_to_flac(self):
+        if not HAS_LAMEENC:
+            self.skipTest("lameenc wheel is cp312-only")
+            return
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            real_mp3 = self._make_real_mp3(src)
+            build_sample(src / "lossless.ncm", fmt="mp3",
+                         music_bytes=real_mp3.read_bytes())
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg.update(watch_dir=str(src), output_dir=str(src / "out"),
+                       stable_checks=1, output_format="flac")
+            watcher = ncm_watch.Watcher(cfg)
+            watcher.scan_once()
+
+            out = list((src / "out").glob("*.flac"))
+            self.assertEqual(len(out), 1)
+            self.assertEqual((watcher.converted, watcher.failed), (1, 0))
+
+            from mutagen.flac import FLAC
+            f = FLAC(out[0])
+            self.assertGreater(f.info.length, 0.1)
+            self.assertIn("测试曲目", f.get("title", [""])[0])
+
+    def test_undecodable_source_keeps_original_format(self):
+        """m4a/aac cannot be decoded by libsndfile: output in original format."""
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            build_sample(src / "song.ncm", fmt="m4a")
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg.update(watch_dir=str(src), output_dir=str(src / "out"),
+                       stable_checks=1, output_format="mp3")
+            watcher = ncm_watch.Watcher(cfg)
+            watcher.scan_once()
+            self.assertEqual(len(list((src / "out").glob("*.m4a"))), 1,
+                             "undecodable source must be kept in original format")
+            self.assertEqual(list((src / "out").glob("*.mp3")), [])
+            self.assertEqual((watcher.converted, watcher.failed), (1, 0))
+
+    def test_output_format_all_keeps_every_format(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            build_sample(src / "lossless.ncm", fmt="flac")
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg.update(watch_dir=str(src), output_dir=str(src / "out"), stable_checks=1)
+            watcher = ncm_watch.Watcher(cfg)
+            watcher.scan_once()
+            self.assertEqual(len(list((src / "out").glob("*.flac"))), 1)
+            self.assertEqual(watcher.failed, 0)
+
+    def test_config_hot_reload_changes_transcode_target(self):
+        if not HAS_LAMEENC:
+            self.skipTest("lameenc wheel is cp312-only")
+            return
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            real_flac = self._make_real_flac(src, "audio.flac")
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg.update(watch_dir=str(src), output_dir=str(src / "out"), stable_checks=1)
+            config = src / "config.json"
+            config.write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
+            watcher = ncm_watch.Watcher(ncm_watch.load_config(config), config_path=config)
+
+            # change the saved settings between two polls (second double-click)
+            changed = dict(cfg)
+            changed["output_format"] = "mp3"
+            config.write_text(json.dumps(changed, ensure_ascii=False), encoding="utf-8")
+            # NTFS may keep the same mtime for writes within one tick; force it
+            import os
+            stamp = config.stat().st_mtime_ns + 10_000_000
+            os.utime(config, ns=(stamp, stamp))
+            self.assertTrue(watcher.reload_if_changed())
+            self.assertEqual(watcher.cfg["output_format"], "mp3")
+
+            build_sample(src / "song.ncm", fmt="flac",
+                         music_bytes=real_flac.read_bytes())
+            watcher.scan_once()
+            self.assertEqual(len(list((src / "out").glob("*.mp3"))), 1,
+                             "after reload, flac must be transcoded to mp3")
+            self.assertFalse(watcher.reload_if_changed(), "unchanged mtime must not reload")
+
+    def test_lyrics_copied_when_output_dir_differs(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            build_sample(src / "song.ncm")
+            lyrics = "[00:01.00]第一句\n[00:05.50]第二句\n"
+            (src / "song.lrc").write_text(lyrics, encoding="utf-8")
+            out = src / "out"
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg.update(watch_dir=str(src), output_dir=str(out),
+                       stable_checks=1, delete_source=True)
+            watcher = ncm_watch.Watcher(cfg)
+            watcher.scan_once()
+
+            self.assertFalse((src / "song.ncm").exists(), "ncm deleted by config")
+            self.assertTrue((out / "song.mp3").exists())
+            self.assertTrue((out / "song.lrc").exists(), "lyrics must follow the audio")
+            self.assertEqual((out / "song.lrc").read_text("utf-8"), lyrics)
+            self.assertTrue((src / "song.lrc").exists(), "source lyrics must be kept")
+
+    def test_lyrics_not_copied_when_same_dir(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            build_sample(src / "song.ncm")
+            (src / "song.lrc").write_text("[00:01.00]x\n", encoding="utf-8")
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg.update(watch_dir=str(src), output_dir="", stable_checks=1)
+            watcher = ncm_watch.Watcher(cfg)
+            watcher.scan_once()
+            self.assertEqual(len(list(src.glob("*.lrc"))), 1, "no duplicate lrc expected")
+
+    def test_dotted_name_keeps_full_filename(self):
+        """'feat.' in the file name must not be eaten as an extension."""
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            name = "owtiss,angelicxmei - be urself (feat. angelicxmei)"
+            build_sample(src / (name + ".ncm"))
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg.update(watch_dir=str(src), output_dir=str(src / "out"), stable_checks=1)
+            watcher = ncm_watch.Watcher(cfg)
+            watcher.scan_once()
+
+            out = src / "out"
+            produced = sorted(p.name for p in out.iterdir())
+            self.assertEqual(watcher.converted, 1)
+            self.assertIn(name + ".mp3", produced, f"name was mangled: {produced}")
+            self.assertFalse(any(p.startswith("_ncmwatch_staging") for p in produced),
+                             "staging file must not survive")
+
+    def test_dotted_name_transcode_keeps_full_filename(self):
+        if not HAS_LAMEENC:
+            self.skipTest("lameenc wheel is cp312-only")
+            return
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            name = "Artist - Song (feat. Someone)"
+            real_flac = self._make_real_flac(src)
+            build_sample(src / (name + ".ncm"), fmt="flac",
+                         music_bytes=real_flac.read_bytes())
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg.update(watch_dir=str(src), output_dir=str(src / "out"),
+                       stable_checks=1, output_format="mp3")
+            watcher = ncm_watch.Watcher(cfg)
+            watcher.scan_once()
+            produced = sorted(p.name for p in (src / "out").iterdir())
+            self.assertIn(name + ".mp3", produced, f"name was mangled: {produced}")
+
+    def test_delete_source_confirm_logic(self):
+        """Enabling 'delete .ncm' requires an acknowledged confirmation dialog."""
+        try:
+            import tkinter as tk
+        except ImportError:
+            self.skipTest("tkinter unavailable")
+            return
+        from unittest.mock import patch
+        import settings_gui
+
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            var = tk.BooleanVar(value=True)
+            with patch("settings_gui._modal", return_value=1) as mb:
+                settings_gui.confirm_delete_ncm(var)
+                self.assertEqual(mb.call_count, 1)
+            self.assertFalse(var.get(), "declining must roll the checkbox back")
+
+            var.set(True)
+            with patch("settings_gui._modal", return_value=0):
+                settings_gui.confirm_delete_ncm(var)
+            self.assertTrue(var.get(), "accepting must keep the checkbox on")
+        finally:
+            root.destroy()
+
+    def test_cli_once_mode_converts_immediately(self):
+        """--once must dump existing files in a single pass (stability wait disabled)."""
+        import subprocess
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            build_sample(src / "cli.ncm")
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "ncm_watch.py"), "--once",
+                 "--watch-dir", str(src), "--output-dir", str(src / "out")],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(len(list((src / "out").glob("*.mp3"))), 1)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

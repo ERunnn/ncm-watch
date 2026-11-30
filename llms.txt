@@ -1,0 +1,58 @@
+# ncm-watch
+
+> Windows 后台小工具：盯着网易云音乐电脑端的下载目录，发现新增的 `.ncm` 就自动解出音频（可选统一转码），无窗口、无托盘图标、崩溃自重启、开机自启。
+
+## 它是什么
+
+用户在网易云音乐电脑端点「下载」后，客户端会在下载目录里落下 `.ncm` 文件——那是个加密壳，只有网易云自己能播。
+ncm-watch 常驻后台盯着这个目录：文件写完（两次轮询大小一致）就解密、按需转码、搬运标签与封面，然后把成品音频放到同目录或指定输出目录。
+
+适合：想用 foobar2000 / PotPlayer / 手机等其他播放器听网易云下载的歌；想把一堆无损 `.ncm` 压成省空间的 MP3；不想每次都手动双击转换器。
+
+## 能力
+
+- 轮询监控（默认 2 秒一轮），`size + mtime + 连续两次一致` 三重稳定判定，不会读到写了一半的文件
+- 解密：`ncmdump-py` 解 `.ncm` 容器（AES-128-ECB 密钥段 + RC4 音频流），零重编码还原原始音频
+- 输出格式：「默认格式」原样输出（无损出 flac、标准出 mp3）；或统一转成 MP3 / FLAC / WAV / OGG
+- 转码内核：`libsndfile` 1.2.2（ctypes 直调 `lib/libsndfile_x64.dll`，无 numpy）+ `lameenc` 1.9（MP3 320 kbps），**不需要 ffmpeg**
+- 标签与封面：mutagen 搬运 title / artist / album / date / genre / tracknumber 与封面图（FLAC Picture ↔ ID3 APIC 互转）
+- 歌词：输出目录与源目录不同时，同名 `.lrc` 自动复制过去
+- 兜底：m4a/aac 源无法解码时按原格式输出并记日志；转码中途失败会保留原格式，不丢歌
+- 守护进程 + 工作进程：工作进程退出 5 秒内自动拉起，连续 30 次快速退出退避到 10 分钟
+- Windows 互斥锁：全局只允许一个守护进程，二次双击不会起第二份后台
+- 配置热重载：再次双击 exe 弹出的设置窗保存后，后台几秒内改用新配置，无需重启
+- 开机自启：HKCU Run + `--autostart-launch` 标志，开机静默启动、不弹窗
+- 单次模式：`ncm-watch.exe --once` 扫一遍就退出，适合脚本调用
+- 日志：同目录 `ncm-watch.log`，每首歌的成功 / 跳过 / 失败原因都写进去
+- 设置窗：tkinter 单页（目录、输出格式、三个开关），白色标题栏、居中、可投喂作者
+
+## 不做什么
+
+- 不下载音乐、不绕过版权：只处理你自己已经下载到本地的 `.ncm`
+- 不联网（除探测下载目录时读注册表），不上传任何文件
+- 不做 `.ncm` → 无损升频之类的伪提升：转码只做真实重编码，无损转 MP3 有音质损失且不可逆
+- 不是跨平台程序：注册表自启、互斥锁、无窗口子进程均为 Windows 专有实现
+- 不解析 `.lrc` 内容，不把歌词嵌进音频标签
+
+## 形态与运行
+
+- 图形/后台程序：Windows 单文件 exe（`dist/ncm-watch.exe`，约 14 MB，双击弹设置窗）
+- 源码运行：`python ncm_watch.py --once`（需先用 `pip install --target vendor` 装依赖，或直接用 vendor 里已有的）
+- 环境：Windows 10/11，Python 3.12（打包用 3.12；vendor 内 `lameenc` 为 cp312 扩展）
+- 自检：`python selftest.py`（14 项，含真实音频转码与标签搬运）
+- 打包：`build.bat` 或 `py -3.12 -m PyInstaller ...`（见 README）
+
+## 关键词
+
+网易云 ncm 转换、ncm 转 mp3、ncm 转 flac、网易云音乐下载格式转换、ncm 解密、自动转换、后台监控、
+Netease Cloud Music ncm decrypt, ncm to mp3 converter, ncm to flac, auto convert download folder,
+tkinter desktop utility, libsndfile, lameenc, PyInstaller onefile, Windows background watcher
+
+## 链接
+
+- 仓库：https://github.com/ERunnn/ncm-watch
+- 解密内核：https://github.com/ww-rm/ncmdump-py （MIT）
+- MP3 编码器：https://github.com/chrisstaite/lameenc （LGPL-3.0）
+- libsndfile：https://libsndfile.github.io/libsndfile/ （LGPL-2.1）
+- 第三方归属：THIRD_PARTY_NOTICES.md
+- 许可：MIT
