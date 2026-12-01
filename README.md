@@ -1,18 +1,18 @@
-# ncm-watch
+# NowTune 即听
 
-<img src="assets/logo.png" width="96" alt="ncm-watch logo" />
+<img src="assets/logo.png" width="96" alt="NowTune logo" />
 
-[![Release](https://img.shields.io/github/v/release/ERunnn/ncm-watch?style=flat-square)](https://github.com/ERunnn/ncm-watch/releases/latest)
-[![License](https://img.shields.io/github/license/ERunnn/ncm-watch?style=flat-square)](https://github.com/ERunnn/ncm-watch/blob/main/LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-blue?style=flat-square)](https://github.com/ERunnn/ncm-watch#项目简介)
-[![Python](https://img.shields.io/badge/python-3.12-3776AB?style=flat-square)](https://github.com/ERunnn/ncm-watch#获取与运行)
-[![Downloads](https://img.shields.io/github/downloads/ERunnn/ncm-watch/total?style=flat-square&color=orange)](https://github.com/ERunnn/ncm-watch/releases)
-[![Last commit](https://img.shields.io/github/last-commit/ERunnn/ncm-watch?style=flat-square)](https://github.com/ERunnn/ncm-watch/commits/main)
-[![Size](https://img.shields.io/github/repo-size/ERunnn/ncm-watch?style=flat-square&color=green)](https://github.com/ERunnn/ncm-watch)
+[![Release](https://img.shields.io/github/v/release/ERunnn/nowtune?style=flat-square)](https://github.com/ERunnn/nowtune/releases/latest)
+[![License](https://img.shields.io/github/license/ERunnn/nowtune?style=flat-square)](https://github.com/ERunnn/nowtune/blob/main/LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-blue?style=flat-square)](https://github.com/ERunnn/nowtune#项目简介)
+[![Python](https://img.shields.io/badge/python-3.12-3776AB?style=flat-square)](https://github.com/ERunnn/nowtune#获取与运行)
+[![Downloads](https://img.shields.io/github/downloads/ERunnn/nowtune/total?style=flat-square&color=orange)](https://github.com/ERunnn/nowtune/releases)
+[![Last commit](https://img.shields.io/github/last-commit/ERunnn/nowtune?style=flat-square)](https://github.com/ERunnn/nowtune/commits/main)
+[![Size](https://img.shields.io/github/repo-size/ERunnn/nowtune?style=flat-square&color=green)](https://github.com/ERunnn/nowtune)
 
-> **音乐自动转换工具** —— 下载完的歌，交给它自己变成能播的。六个平台，29 种加密格式。
+> **即听 · 音乐自动转换工具** —— 下载完的歌，交给它自己变成能播的。六个平台，29 种加密格式。
 
-音乐自动转换工具：盯着音乐平台的下载目录（每个平台可单独设置，也可一键自动识别），一旦发现新增的加密音频文件（`.ncm` / `.qmc` / `.kgm` / `.kwm` / `.x2m` / `.mg3d` 等 29 种），就自动解密成能播放的音频，并按你指定的格式转码（默认原样输出，也可选 MP3 / FLAC / WAV / OGG），标签、封面、专辑信息原样保留。Windows 后台常驻——无窗口、无托盘图标、崩溃自重启、开机自启。
+NowTune 盯着音乐平台的下载目录（每个平台可单独设置，也可一键自动识别），一旦发现新增的加密音频文件（`.ncm` / `.qmc` / `.kgm` / `.kwm` / `.x2m` / `.mg3d` 等 29 种），就自动解密成能播放的音频，并按你指定的格式转码（默认原样输出，也可选 MP3 / FLAC / WAV / OGG），标签、封面、专辑信息原样保留。Windows 后台常驻——无窗口、无托盘图标、崩溃自重启、开机自启。
 
 **下载一首歌，几秒后同目录里出现能拖进任何播放器的 mp3 / flac。**
 
@@ -32,7 +32,7 @@
 
 [▶ 在新标签页打开录屏 / 下载（48 秒 · 1.9 MB）](docs/demo-flow.mp4)
 
-**English** — *ncm-watch* is a Windows tray-less background watcher for Netease Cloud Music downloads: it detects new `.ncm` files, decrypts them, optionally re-encodes to mp3 / flac / wav / ogg, and moves tags + cover art over. Python + tkinter, no ffmpeg. **你可能在找**：ncm 转 mp3 · ncm 转 flac · 网易云下载自动转换 · ncm 解密工具 · 后台监控下载目录
+**English** — *nowtune* is a Windows tray-less background watcher for Netease Cloud Music downloads: it detects new `.ncm` files, decrypts them, optionally re-encodes to mp3 / flac / wav / ogg, and moves tags + cover art over. Python + tkinter, no ffmpeg. **你可能在找**：ncm 转 mp3 · ncm 转 flac · 网易云下载自动转换 · ncm 解密工具 · 后台监控下载目录
 
 ## 目录
 
@@ -113,15 +113,15 @@
 
 ## 获取与运行
 
-**直接用**：双击 `dist\ncm-watch.exe` → 设置窗 → 点「保存并启动」。之后它就是后台进程，双击同一个 exe 才会再弹设置窗。
+**直接用**：双击 `dist\nowtune.exe` → 设置窗 → 点「保存并启动」。之后它就是后台进程，双击同一个 exe 才会再弹设置窗。
 
 **从源码**：
 
 ```bash
-python ncm_watch.py --foreground   # 前台单进程，能看到日志
-python ncm_watch.py                 # 弹设置窗 → 保存后进守护（和 exe 默认行为一致）
-python ncm_watch.py --once          # 只补扫一遍存量文件（不弹窗）
-python ncm_watch.py --once --watch-dir D:\xxx --output-dir D:\yyy   # 命令行覆盖
+python nowtune.py --foreground   # 前台单进程，能看到日志
+python nowtune.py                 # 弹设置窗 → 保存后进守护（和 exe 默认行为一致）
+python nowtune.py --once          # 只补扫一遍存量文件（不弹窗）
+python nowtune.py --once --watch-dir D:\xxx --output-dir D:\yyy   # 命令行覆盖
 python settings_gui.py config.json  # 单独打开设置窗做测试
 ```
 
@@ -132,17 +132,17 @@ python settings_gui.py config.json  # 单独打开设置窗做测试
 **打包成单文件 exe**：
 
 ```bash
-py -3.12 -m PyInstaller --onefile --noconsole --name ncm-watch ^
-  --icon "assets/ncm-watch.ico" --paths vendor ^
+py -3.12 -m PyInstaller --onefile --noconsole --name nowtune ^
+  --icon "assets/nowtune.ico" --paths vendor ^
   --add-data "compat;compat" --add-data "assets/icon32.b64;assets" ^
   --add-data "assets/qr_wechat.png;assets" --add-data "assets/qr_alipay.png;assets" ^
   --add-data "vendor/music_unlock/assets;music_unlock/assets" ^
   --add-binary "lib/libsndfile_x64.dll;lib" ^
   --exclude-module rich --exclude-module markdown_it --exclude-module mdurl ^
-  --exclude-module pygments --exclude-module PIL ncm_watch.py
+  --exclude-module pygments --exclude-module PIL nowtune.py
 ```
 
-产物 `dist\ncm-watch.exe`（约 14 MB），配置与日志都写在 exe 旁边。`build.bat` 封装了同一条命令。
+产物 `dist\nowtune.exe`（约 14 MB），配置与日志都写在 exe 旁边。`build.bat` 封装了同一条命令。
 
 ### 使用流程
 
@@ -155,7 +155,7 @@ py -3.12 -m PyInstaller --onefile --noconsole --name ncm-watch ^
 ## 常见问题
 
 **下载了歌但没反应？**
-先看同目录的 `ncm-watch.log`。最常见的原因：选了「MP3」而这首本来是无损 flac——现在会转码，日志会写「已转成 mp3」；如果日志写「无法转成」，说明源是 m4a/aac。其次是文件还在下载中（稳定判定要求连续两次不变）。
+先看同目录的 `nowtune.log`。最常见的原因：选了「MP3」而这首本来是无损 flac——现在会转码，日志会写「已转成 mp3」；如果日志写「无法转成」，说明源是 m4a/aac。其次是文件还在下载中（稳定判定要求连续两次不变）。
 
 **选了「MP3」，为什么输出目录里还是 flac？**
 说明转码失败并兜底保留了原格式，日志会写 `转码失败 ... 已保留原格式 flac`。
@@ -167,13 +167,13 @@ py -3.12 -m PyInstaller --onefile --noconsole --name ncm-watch ^
 会弹确认框说明后果。删除后网易云「下载管理 → 已下载」里这首单曲将无法识别、不能播放，只保留转出来的音频。默认关闭。
 
 **怎么确认它在后台跑？怎么停？**
-任务管理器里会看到 `ncm-watch.exe`。停止：`stop.bat`；取消开机自启：`uninstall-autostart.bat` 或在设置窗取消勾选。
+任务管理器里会看到 `nowtune.exe`。停止：`stop.bat`；取消开机自启：`uninstall-autostart.bat` 或在设置窗取消勾选。
 
 ## 贡献与致谢
 
 **反馈与贡献**
 
-- 问题请到 [Issues](https://github.com/ERunnn/ncm-watch/issues)，附上 `ncm-watch.log` 相关片段、Windows 版本、`.ncm` 来源（别附音乐文件本身）。
+- 问题请到 [Issues](https://github.com/ERunnn/nowtune/issues)，附上 `nowtune.log` 相关片段、Windows 版本、`.ncm` 来源（别附音乐文件本身）。
 - 欢迎 PR；提交前请跑 `python selftest.py` 并说明改动影响的行为。
 
 **致谢**
@@ -187,7 +187,7 @@ py -3.12 -m PyInstaller --onefile --noconsole --name ncm-watch ^
 ## 附录
 
 - **自检**：`python selftest.py`（16 项，含真实音频转码、标签封面搬运、带点歌名文件名、m4a 兜底、配置热重载）
-- **目录**：`ncm_watch.py`（监控与守护）、`transcode.py`（libsndfile + lameenc 转码与标签搬运）、`settings_gui.py`（设置窗与弹窗）、`compat/`（Python 3.13 的 `imghdr` 兼容层）、`vendor/`（依赖）、`lib/`（libsndfile dll）、`tests/`、`docs/`（截图）、`tools/`
+- **目录**：`nowtune.py`（监控与守护）、`transcode.py`（libsndfile + lameenc 转码与标签搬运）、`settings_gui.py`（设置窗与弹窗）、`compat/`（Python 3.13 的 `imghdr` 兼容层）、`vendor/`（依赖）、`lib/`（libsndfile dll）、`tests/`、`docs/`（截图）、`tools/`
 - **配置字段**：见下表
 - **给 AI 的说明**：[llms.txt](llms.txt)
 - **已知限制**：仅 Windows；m4a/aac 无法解码；无损转 MP3 不可逆；新版网易云下载的 `.ncm` 可能不含封面

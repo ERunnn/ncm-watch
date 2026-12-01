@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import ncm_watch  # noqa: E402
+import nowtune  # noqa: E402
 from make_sample_ncm import MUSIC_BYTES, build_sample, make_wav_bytes  # noqa: E402
 
 try:
@@ -35,9 +35,9 @@ class WatcherTest(unittest.TestCase):
             src = Path(td)
             ncm = build_sample(src / "song.ncm")
             out = src / "out"
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg.update(watch_dir=str(src), output_dir=str(out), stable_checks=2, delete_source=True)
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
 
             watcher.scan_once()  # first sighting: only record size+mtime
             self.assertEqual(list(out.glob("*.mp3")), [])
@@ -58,9 +58,9 @@ class WatcherTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td)
             (src / "empty.ncm").write_bytes(b"")
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg.update(watch_dir=str(src), output_dir=str(src / "out"), stable_checks=1)
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
             watcher.scan_once()
             self.assertEqual((watcher.converted, watcher.failed), (0, 0))
@@ -72,9 +72,9 @@ class WatcherTest(unittest.TestCase):
             out = src / "out"
             out.mkdir()
             (out / "song.mp3").write_bytes(b"already here")
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg.update(watch_dir=str(src), output_dir=str(out), stable_checks=1)
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
             self.assertEqual((out / "song.mp3").read_bytes(), b"already here")
             self.assertEqual(watcher.converted, 0)
@@ -83,9 +83,9 @@ class WatcherTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td)
             build_sample(src / "lossless.ncm", fmt="flac")
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg.update(watch_dir=str(src), output_dir=str(src / "out"), stable_checks=1)
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
             self.assertEqual(len(list((src / "out").glob("*.flac"))), 1)
             self.assertEqual(watcher.failed, 0)
@@ -117,10 +117,10 @@ class WatcherTest(unittest.TestCase):
             real_flac = self._make_real_flac(src)
             build_sample(src / "song.ncm", fmt="flac",
                          music_bytes=real_flac.read_bytes())
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg.update(watch_dir=str(src), output_dir=str(src / "out"),
                        stable_checks=1, output_format="mp3")
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
 
             out = list((src / "out").glob("*.mp3"))
@@ -154,10 +154,10 @@ class WatcherTest(unittest.TestCase):
             real_mp3 = self._make_real_mp3(src)
             build_sample(src / "lossless.ncm", fmt="mp3",
                          music_bytes=real_mp3.read_bytes())
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg.update(watch_dir=str(src), output_dir=str(src / "out"),
                        stable_checks=1, output_format="flac")
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
 
             out = list((src / "out").glob("*.flac"))
@@ -174,10 +174,10 @@ class WatcherTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td)
             build_sample(src / "song.ncm", fmt="m4a")
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg.update(watch_dir=str(src), output_dir=str(src / "out"),
                        stable_checks=1, output_format="mp3")
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
             self.assertEqual(len(list((src / "out").glob("*.m4a"))), 1,
                              "undecodable source must be kept in original format")
@@ -188,9 +188,9 @@ class WatcherTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td)
             build_sample(src / "lossless.ncm", fmt="flac")
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg.update(watch_dir=str(src), output_dir=str(src / "out"), stable_checks=1)
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
             self.assertEqual(len(list((src / "out").glob("*.flac"))), 1)
             self.assertEqual(watcher.failed, 0)
@@ -202,11 +202,11 @@ class WatcherTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td)
             real_flac = self._make_real_flac(src, "audio.flac")
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg.update(watch_dir=str(src), output_dir=str(src / "out"), stable_checks=1)
             config = src / "config.json"
             config.write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
-            watcher = ncm_watch.Watcher(ncm_watch.load_config(config), config_path=config)
+            watcher = nowtune.Watcher(nowtune.load_config(config), config_path=config)
 
             # change the saved settings between two polls (second double-click)
             changed = dict(cfg)
@@ -233,10 +233,10 @@ class WatcherTest(unittest.TestCase):
             lyrics = "[00:01.00]第一句\n[00:05.50]第二句\n"
             (src / "song.lrc").write_text(lyrics, encoding="utf-8")
             out = src / "out"
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg.update(watch_dir=str(src), output_dir=str(out),
                        stable_checks=1, delete_source=True)
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
 
             self.assertFalse((src / "song.ncm").exists(), "ncm deleted by config")
@@ -250,9 +250,9 @@ class WatcherTest(unittest.TestCase):
             src = Path(td)
             build_sample(src / "song.ncm")
             (src / "song.lrc").write_text("[00:01.00]x\n", encoding="utf-8")
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg.update(watch_dir=str(src), output_dir="", stable_checks=1)
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
             self.assertEqual(len(list(src.glob("*.lrc"))), 1, "no duplicate lrc expected")
 
@@ -262,9 +262,9 @@ class WatcherTest(unittest.TestCase):
             src = Path(td)
             name = "owtiss,angelicxmei - be urself (feat. angelicxmei)"
             build_sample(src / (name + ".ncm"))
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg.update(watch_dir=str(src), output_dir=str(src / "out"), stable_checks=1)
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
 
             out = src / "out"
@@ -284,10 +284,10 @@ class WatcherTest(unittest.TestCase):
             real_flac = self._make_real_flac(src)
             build_sample(src / (name + ".ncm"), fmt="flac",
                          music_bytes=real_flac.read_bytes())
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg.update(watch_dir=str(src), output_dir=str(src / "out"),
                        stable_checks=1, output_format="mp3")
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
             produced = sorted(p.name for p in (src / "out").iterdir())
             self.assertIn(name + ".mp3", produced, f"name was mangled: {produced}")
@@ -333,9 +333,9 @@ class WatcherTest(unittest.TestCase):
                     src = Path(td)
                     (src / f"song.{suffix}").write_bytes((samples / raw_name).read_bytes())
                     out = src / "out"
-                    cfg = dict(ncm_watch.DEFAULT)
+                    cfg = dict(nowtune.DEFAULT)
                     cfg.update(watch_dir=str(src), output_dir=str(out), stable_checks=1)
-                    watcher = ncm_watch.Watcher(cfg)
+                    watcher = nowtune.Watcher(cfg)
                     watcher.scan_once()
                     self.assertEqual((watcher.converted, watcher.failed), (1, 0))
                     produced = list(out.iterdir())
@@ -366,9 +366,9 @@ class WatcherTest(unittest.TestCase):
                     with tempfile.TemporaryDirectory() as td:
                         src = Path(td)
                         (src / name).write_bytes((samples / name).read_bytes())
-                        cfg = dict(ncm_watch.DEFAULT)
+                        cfg = dict(nowtune.DEFAULT)
                         cfg.update(watch_dir=str(src), output_dir=str(src / "out"), stable_checks=1)
-                        w = ncm_watch.Watcher(cfg)
+                        w = nowtune.Watcher(cfg)
                         w.scan_once()
                         produced = list((src / "out").glob("*.ogg"))
                         self.assertEqual(len(produced), 1, name)
@@ -394,9 +394,9 @@ class WatcherTest(unittest.TestCase):
             with tempfile.TemporaryDirectory() as td:
                 src = Path(td)
                 (src / "test_kgm_v4.kgm").write_bytes((samples / "test_kgm_v4.kgm").read_bytes())
-                cfg = dict(ncm_watch.DEFAULT)
+                cfg = dict(nowtune.DEFAULT)
                 cfg.update(watch_dir=str(src), output_dir=str(src / "out"), stable_checks=1)
-                w = ncm_watch.Watcher(cfg)
+                w = nowtune.Watcher(cfg)
                 w.scan_once()
                 produced = list((src / "out").glob("*.ogg"))
                 self.assertEqual(len(produced), 1)
@@ -423,12 +423,12 @@ class WatcherTest(unittest.TestCase):
             qq_dir.mkdir()
             (qq_dir / "b.qmc0").write_bytes(b"not really encrypted")
 
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg["platforms"] = {
                 "netease": {"watch_dir": str(netease_dir), "enabled": True},
                 "qq": {"watch_dir": str(qq_dir), "enabled": True},
             }
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             found = {p.name for p, _out in watcher.iter_ncm()}
             self.assertIn("a.ncm", found)
             self.assertIn("b.qmc0", found)
@@ -448,14 +448,14 @@ class WatcherTest(unittest.TestCase):
             build_sample(netease_dir / "a.ncm")
             (qq_dir / "b.qmc0").write_bytes(b"not really encrypted")
 
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg["platforms"] = {
                 "netease": {"watch_dir": str(netease_dir),
                             "output_dir": str(netease_out), "enabled": True},
                 "qq": {"watch_dir": str(qq_dir),
                        "output_dir": str(qq_out), "enabled": True},
             }
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             found = {p.name: out for p, out in watcher.iter_ncm()}
             self.assertEqual(found, {"a.ncm": netease_out, "b.qmc0": qq_out})
 
@@ -464,12 +464,12 @@ class WatcherTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td)
             build_sample(src / "song.ncm")
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg["platforms"] = {
                 "netease": {"watch_dir": str(src), "output_dir": "", "enabled": True},
             }
             cfg["stable_checks"] = 1
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
             self.assertEqual(len(list(src.glob("song.mp3"))), 1)
 
@@ -482,13 +482,13 @@ class WatcherTest(unittest.TestCase):
             src.mkdir()
             out.mkdir()
             build_sample(src / "song.ncm")
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg["platforms"] = {
                 "netease": {"watch_dir": str(src), "output_dir": str(out),
                             "enabled": True},
             }
             cfg["stable_checks"] = 1
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
             self.assertEqual([p.name for p in out.glob("*.mp3")], ["song.mp3"])
             self.assertEqual(list(src.glob("*.mp3")), [])
@@ -501,11 +501,11 @@ class WatcherTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td)
             (src / "song.qmc0").write_bytes((samples / "qmc0_static_raw.bin").read_bytes())
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg["platforms"] = {"qq": {"watch_dir": str(src), "enabled": True}}
             cfg["output_format"] = "all"
             cfg["stable_checks"] = 1
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
             produced = list((src).glob("song.*"))
             produced = [p for p in produced if p.suffix != ".qmc0"]
@@ -520,10 +520,10 @@ class WatcherTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td)
             (src / "song.kgm").write_bytes((samples / "test_kugou_kgm.dat").read_bytes())
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg["platforms"] = {"kugou": {"watch_dir": str(src), "enabled": True}}
             cfg["stable_checks"] = 1
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
             produced = [p for p in src.glob("song.*") if p.suffix != ".kgm"]
             self.assertEqual(len(produced), 1, produced)
@@ -537,10 +537,10 @@ class WatcherTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td)
             (src / "song.kwm").write_bytes((samples / "test_kuwo.kwm").read_bytes())
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg["platforms"] = {"kuwo": {"watch_dir": str(src), "enabled": True}}
             cfg["stable_checks"] = 1
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
             produced = [p for p in src.glob("song.*") if p.suffix != ".kwm"]
             self.assertEqual(len(produced), 1, produced)
@@ -562,10 +562,10 @@ class WatcherTest(unittest.TestCase):
             with tempfile.TemporaryDirectory() as td:
                 src = Path(td)
                 (src / "song.x2m").write_bytes((samples / "test_xmly.x2m").read_bytes())
-                cfg = dict(ncm_watch.DEFAULT)
+                cfg = dict(nowtune.DEFAULT)
                 cfg["platforms"] = {"ximalaya": {"watch_dir": str(src), "enabled": True}}
                 cfg["stable_checks"] = 1
-                watcher = ncm_watch.Watcher(cfg)
+                watcher = nowtune.Watcher(cfg)
                 watcher.scan_once()
                 produced = [p for p in src.glob("song.*") if p.suffix != ".x2m"]
                 self.assertEqual(len(produced), 1, produced)
@@ -587,10 +587,10 @@ class WatcherTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td)
             (src / "song.mg3d").write_bytes((samples / "test.mg3d").read_bytes())
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg["platforms"] = {"migu": {"watch_dir": str(src), "enabled": True}}
             cfg["stable_checks"] = 1
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             watcher.scan_once()
             produced = [p for p in src.glob("song.*") if p.suffix != ".mg3d"]
             self.assertEqual(len(produced), 1, produced)
@@ -602,11 +602,11 @@ class WatcherTest(unittest.TestCase):
             d = root / "off"
             d.mkdir()
             build_sample(d / "x.ncm")
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg["platforms"] = {
                 "netease": {"watch_dir": str(d), "enabled": False},
             }
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             self.assertEqual(list(watcher.iter_ncm()), [])
 
     def test_legacy_config_is_migrated(self):
@@ -616,10 +616,10 @@ class WatcherTest(unittest.TestCase):
             d = root / "legacy"
             d.mkdir()
             build_sample(d / "song.ncm")
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg["watch_dir"] = str(d)
-            cfg["platforms"] = ncm_watch.normalize_platforms({}, str(d))
-            watcher = ncm_watch.Watcher(cfg)
+            cfg["platforms"] = nowtune.normalize_platforms({}, str(d))
+            watcher = nowtune.Watcher(cfg)
             self.assertEqual(len(list(watcher.iter_ncm())), 1)
 
     def test_legacy_global_output_dir_migrates(self):
@@ -632,7 +632,7 @@ class WatcherTest(unittest.TestCase):
             path.write_text(json.dumps({"output_dir": str(out),
                                         "platforms": {"netease": {"watch_dir": "D:/a"}}}),
                             encoding="utf-8")
-            cfg = ncm_watch.load_config(path)
+            cfg = nowtune.load_config(path)
             self.assertNotIn("output_dir", cfg)
             for info in cfg["platforms"].values():
                 self.assertEqual(info["output_dir"], str(out))
@@ -642,9 +642,9 @@ class WatcherTest(unittest.TestCase):
             src = Path(td)
             for suffix in ("ncm", "qmc0", "kgm", "kwm", "mflac", "mgg", "vpr"):
                 (src / f"a.{suffix}").write_bytes(b"x")
-            cfg = dict(ncm_watch.DEFAULT)
+            cfg = dict(nowtune.DEFAULT)
             cfg.update(watch_dir=str(src), stable_checks=1)
-            watcher = ncm_watch.Watcher(cfg)
+            watcher = nowtune.Watcher(cfg)
             found = {p.suffix.lower() for p, _out in watcher.iter_ncm()}
             self.assertTrue({".ncm", ".qmc0", ".kgm", ".kwm", ".mflac", ".mgg", ".vpr"} <= found)
 
@@ -655,7 +655,7 @@ class WatcherTest(unittest.TestCase):
             src = Path(td)
             build_sample(src / "cli.ncm")
             result = subprocess.run(
-                [sys.executable, str(ROOT / "ncm_watch.py"), "--once",
+                [sys.executable, str(ROOT / "nowtune.py"), "--once",
                  "--watch-dir", str(src), "--output-dir", str(src / "out")],
                 capture_output=True, text=True, timeout=30,
             )

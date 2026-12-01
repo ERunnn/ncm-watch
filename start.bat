@@ -1,8 +1,8 @@
 @echo off
 cd /d "%~dp0"
-if exist "dist\ncm-watch.exe" (
-  start "" "dist\ncm-watch.exe"
+if exist "dist\nowtune.exe" (
+  start "" "dist\nowtune.exe"
   exit /b 0
 )
-python ncm_watch.py --foreground
+python nowtune.py --foreground
 pause

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""ncm-watch: watch a Netease Cloud Music download folder and decrypt new .ncm files.
+"""nowtune: watch a Netease Cloud Music download folder and decrypt new .ncm files.
 
 The decrypting engine is ncmdump-py (MIT). This file is only the watching shell:
 poll -> wait until the file stops growing -> decrypt -> log -> optional delete source.
@@ -11,7 +11,7 @@ Modes:
     --foreground           single process, no daemon (debugging)
     --once                 scan existing files once and exit (backfill / tests)
 
-In a PyInstaller build, config.json and ncm-watch.log live next to the .exe,
+In a PyInstaller build, config.json and nowtune.log live next to the .exe,
 while the bundled vendor/ and compat/ are read from the temporary _MEIPASS dir.
 """
 from __future__ import annotations
@@ -51,9 +51,9 @@ from music_unlock.formats.kgm_v4 import decrypt_kgm_v4  # noqa: E402
 from music_unlock.sniff import sniff_audio  # noqa: E402
 import transcode  # noqa: E402
 
-LOG = logging.getLogger("ncm-watch")
+LOG = logging.getLogger("nowtune")
 DEFAULT_CONFIG = APP_DIR / "config.json"
-LOG_FILE = APP_DIR / "ncm-watch.log"
+LOG_FILE = APP_DIR / "nowtune.log"
 
 # .ncm stays on ncmdump-py (cover recovery), qmc/kgm/kwm on music-unlock,
 # x2m/x3m/mg3d on the extra module (ported from MIT-licensed sources).
@@ -269,14 +269,20 @@ def set_autostart(enabled: bool) -> None:
             winreg.KEY_SET_VALUE,
         ) as key:
             if enabled:
-                winreg.SetValueEx(key, "ncm-watch", 0, winreg.REG_SZ, value)
+                winreg.SetValueEx(key, "nowtune", 0, winreg.REG_SZ, value)
                 LOG.info("已注册开机自启: %s", value)
             else:
                 try:
-                    winreg.DeleteValue(key, "ncm-watch")
+                    winreg.DeleteValue(key, "nowtune")
                     LOG.info("已取消开机自启")
                 except FileNotFoundError:
                     pass
+            # the project used to be called ncm-watch; drop its stale entry so
+            # the old build does not keep launching itself after the rename
+            try:
+                winreg.DeleteValue(key, "ncm-watch")
+            except FileNotFoundError:
+                pass
     except OSError as exc:
         LOG.warning("修改开机自启失败: %s", exc)
 
@@ -334,13 +340,35 @@ def acquire_daemon_lock():
         kernel32.CreateMutexW.restype = ctypes.c_void_p
         kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
         kernel32.GetLastError.restype = ctypes.c_uint32
-        mutex = kernel32.CreateMutexW(None, False, "ncm-watch-daemon-v1")
+        mutex = kernel32.CreateMutexW(None, False, "nowtune-daemon-v1")
         if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
             return None
+        if _legacy_daemon_running():
+            LOG.warning("检测到旧版 ncm-watch 仍在后台运行，请先退出它，避免两个进程重复处理")
         return mutex  # keep the handle alive for the whole daemon lifetime
     except Exception as exc:
         LOG.warning("单实例锁不可用: %s", exc)
         return object()
+
+
+def _legacy_daemon_running() -> bool:
+    """True if a pre-rename (ncm-watch) daemon still holds its mutex."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.windll.kernel32
+        kernel32.OpenMutexW.restype = ctypes.c_void_p
+        kernel32.OpenMutexW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+        handle = kernel32.OpenMutexW(0x100000, False, "ncm-watch-daemon-v1")
+        if not handle:
+            return False
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel32.CloseHandle(handle)
+        return True
+    except Exception:
+        return False
 
 
 def daemon_already_running() -> bool:
@@ -349,10 +377,11 @@ def daemon_already_running() -> bool:
         return False
     try:
         import ctypes
+        from ctypes import wintypes
         kernel32 = ctypes.windll.kernel32
         kernel32.OpenMutexW.restype = ctypes.c_void_p
         kernel32.OpenMutexW.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_wchar_p]
-        handle = kernel32.OpenMutexW(0x100000, False, "ncm-watch-daemon-v1")  # SYNCHRONIZE
+        handle = kernel32.OpenMutexW(0x100000, False, "nowtune-daemon-v1")  # SYNCHRONIZE
         if not handle:
             return False
         kernel32.CloseHandle.argtypes = [ctypes.c_void_p]

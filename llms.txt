@@ -1,11 +1,11 @@
-# ncm-watch
+# NowTune 即听
 
-> **ncm 自动转换工具**：Windows 后台小工具——盯着网易云音乐电脑端的下载目录，发现新增的 `.ncm` 就自动解密成可播放的音频（可选统一转码），无窗口、无托盘图标、崩溃自重启、开机自启。
+> **即听 · 音乐自动转换工具**：Windows 后台小工具——盯着各音乐平台的下载目录，发现新增的加密音频（`.ncm` / `.qmc` / `.kgm` / `.kwm` / `.x2m` / `.mg3d` 等 29 种）就自动解密成可播放的音频（可选转码），无窗口、无托盘图标、崩溃自重启、开机自启。
 
 ## 它是什么
 
 用户在网易云音乐电脑端点「下载」后，客户端会在下载目录里落下 `.ncm` 文件——那是个加密壳，只有网易云自己能播。
-ncm-watch 常驻后台盯着这个目录：文件写完（两次轮询大小一致）就解密、按需转码、搬运标签与封面，然后把成品音频放到同目录或指定输出目录。
+NowTune 常驻后台盯着这个目录：文件写完（两次轮询大小一致）就解密、按需转码、搬运标签与封面，然后把成品音频放到同目录或指定输出目录。
 
 适合：想用 foobar2000 / PotPlayer / 手机等其他播放器听网易云下载的歌；想把一堆无损 `.ncm` 压成省空间的 MP3；不想每次都手动双击转换器。
 
@@ -22,8 +22,8 @@ ncm-watch 常驻后台盯着这个目录：文件写完（两次轮询大小一�
 - Windows 互斥锁：全局只允许一个守护进程，二次双击不会起第二份后台
 - 配置热重载：再次双击 exe 弹出的设置窗保存后，后台几秒内改用新配置，无需重启
 - 开机自启：HKCU Run + `--autostart-launch` 标志，开机静默启动、不弹窗
-- 单次模式：`ncm-watch.exe --once` 扫一遍就退出，适合脚本调用
-- 日志：同目录 `ncm-watch.log`，每首歌的成功 / 跳过 / 失败原因都写进去
+- 单次模式：`nowtune.exe --once` 扫一遍就退出，适合脚本调用
+- 日志：同目录 `nowtune.log`，每首歌的成功 / 跳过 / 失败原因都写进去
 - 设置窗：tkinter 左栏平台导航 + 右栏详情（下载目录、输出目录、启用开关），「通用设置」里放输出格式与三个后台开关；白色标题栏、居中、可投喂作者
 
 ## 不做什么
@@ -36,8 +36,8 @@ ncm-watch 常驻后台盯着这个目录：文件写完（两次轮询大小一�
 
 ## 形态与运行
 
-- 图形/后台程序：Windows 单文件 exe（`dist/ncm-watch.exe`，约 14 MB，双击弹设置窗）
-- 源码运行：`python ncm_watch.py --once`（需先用 `pip install --target vendor` 装依赖，或直接用 vendor 里已有的）
+- 图形/后台程序：Windows 单文件 exe（`dist/nowtune.exe`，约 14 MB，双击弹设置窗）
+- 源码运行：`python nowtune.py --once`（需先用 `pip install --target vendor` 装依赖，或直接用 vendor 里已有的）
 - 环境：Windows 10/11，Python 3.12（打包用 3.12；vendor 内 `lameenc` 为 cp312 扩展）
 - 自检：`python selftest.py`（16 项，含真实音频转码、标签搬运、带点歌名文件名）
 - 打包：`build.bat` 或 `py -3.12 -m PyInstaller ...`（见 README）
@@ -50,7 +50,7 @@ tkinter desktop utility, libsndfile, lameenc, PyInstaller onefile, Windows backg
 
 ## 链接
 
-- 仓库：https://github.com/ERunnn/ncm-watch
+- 仓库：https://github.com/ERunnn/nowtune
 - 解密内核：https://github.com/ww-rm/ncmdump-py （MIT）
 - MP3 编码器：https://github.com/chrisstaite/lameenc （LGPL-3.0）
 - libsndfile：https://libsndfile.github.io/libsndfile/ （LGPL-2.1）

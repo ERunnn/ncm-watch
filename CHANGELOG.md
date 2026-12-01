@@ -4,6 +4,24 @@
 
 ## [Unreleased]
 
+## [2.0.0] — 2026-12-01
+
+改名换品牌：**即听 / NowTune**。功能与格式支持没有变化。
+
+### 变更
+
+- **品牌更名**：项目从 `ncm-watch` 更名为 **NowTune（中文名：即听）**。仓库改为 [`ERunnn/nowtune`](https://github.com/ERunnn/nowtune)（GitHub 会自动重定向旧地址，star、Release、issue 都保留），产物变为 `dist\nowtune.exe`，日志变为 `nowtune.log`，图标文件改为 `assets\nowtune.ico`（图案未动）。
+- **界面品牌**：设置窗侧栏显示 `NowTune` + 「即听 · 音乐自动转换工具」。
+- **主模块更名**：`ncm_watch.py` → `nowtune.py`（旧名已支持六个平台，名称已不贴切）。
+
+### 兼容与迁移
+
+- **配置文件名不变**（仍是 `config.json`），升级后原有目录、输出格式等设置全部沿用，无需重新配置。
+- **自动清理旧版残留**：注册表 `HKCU\...\Run` 下的 `ncm-watch` 自启项会被删除，旧版不会再开机自启。
+- **检测旧版后台进程**：若改名前的守护进程仍在运行，新版会在日志里提示先退出它，避免两个进程重复处理同一批文件。
+- `stop.bat` / `uninstall-autostart.bat` 已指向新名称。
+
+
 ## [1.8.0] — 2026-12-01
 
 窗口更清爽：去掉全屏功能，分隔线合并成一条，窗口加宽。

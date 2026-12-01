@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """一键打包：python tools/build.py
 
-调用与 build.bat 相同的 PyInstaller 参数，产物在 dist/ncm-watch.exe。
+调用与 build.bat 相同的 PyInstaller 参数，产物在 dist/nowtune.exe。
 需要 Python 3.12（lameenc 是 cp312 扩展）。
 """
 from __future__ import annotations
@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 ARGS = [
     "--noconfirm", "--clean", "--onefile", "--noconsole",
-    "--name", "ncm-watch",
-    "--icon", "assets/ncm-watch.ico",
+    "--name", "nowtune",
+    "--icon", "assets/nowtune.ico",
     "--paths", "vendor",
     "--add-data", "compat;compat",
     "--add-data", "assets/icon32.b64;assets",
@@ -27,7 +27,7 @@ ARGS = [
     "--exclude-module", "mdurl",
     "--exclude-module", "pygments",
     "--exclude-module", "PIL",
-    "ncm_watch.py",
+    "nowtune.py",
 ]
 
 

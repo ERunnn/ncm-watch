@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Settings window for ncm-watch (stdlib tkinter only, styled with ttk 'clam').
+"""Settings window for nowtune (stdlib tkinter only, styled with ttk 'clam').
 
 Layout: a left rail lists the six platforms with their live state, the right
 pane holds the selected platform (or the general settings). Keeping the rail
@@ -829,7 +829,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     autostart = tk.BooleanVar(value=bool(cfg.get("autostart", True)))
 
     try:
-        from ncm_watch import PLATFORMS, PLATFORM_BY_KEY, normalize_platforms
+        from nowtune import PLATFORMS, PLATFORM_BY_KEY, normalize_platforms
     except Exception:
         PLATFORMS = []
         PLATFORM_BY_KEY = {}
@@ -856,9 +856,9 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
         logo.bind("<Button-1>", lambda e: _start_window_drag(root, e))
     brand_text = tk.Frame(brand, bg=SIDEBAR)
     brand_text.pack(side="left")
-    tk.Label(brand_text, text="ncm-watch", bg=SIDEBAR, fg=TEXT,
+    tk.Label(brand_text, text="NowTune", bg=SIDEBAR, fg=TEXT,
              font=(FONT_FAMILY, 10, "bold"), anchor="w").pack(fill="x")
-    tk.Label(brand_text, text="音乐自动转换工具", bg=SIDEBAR, fg=MUTED,
+    tk.Label(brand_text, text="即听 · 音乐自动转换工具", bg=SIDEBAR, fg=MUTED,
              font=(FONT_FAMILY, 8), anchor="w").pack(fill="x")
 
     content = tk.Frame(shell, bg=SURFACE)
@@ -939,7 +939,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
                  anchor="w").pack(fill="x", pady=(0, 5))
         row = tk.Frame(page, bg=SURFACE)
         row.pack(fill="x")
-        entry = ttk.Entry(row, textvariable=pdir, style="Field.TEntry", width=34)
+        entry = ttk.Entry(row, textvariable=pdir, style="Field.TEntry", width=18)
         entry.pack(side="left", fill="x", expand=True)
         browse = ttk.Button(row, text="浏览…", style="Quiet.TButton",
                             command=lambda: browse_for(pdir, f"选择{name}下载目录"))
@@ -963,7 +963,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
                  anchor="w").pack(fill="x", pady=(14, 5))
         out_row = tk.Frame(page, bg=SURFACE)
         out_row.pack(fill="x")
-        out_entry = ttk.Entry(out_row, textvariable=pout, style="Field.TEntry", width=34)
+        out_entry = ttk.Entry(out_row, textvariable=pout, style="Field.TEntry", width=18)
         out_entry.pack(side="left", fill="x", expand=True)
         out_browse = ttk.Button(out_row, text="浏览…", style="Quiet.TButton",
                                 command=lambda: browse_for(pout, f"选择{name}输出目录"))
@@ -1038,7 +1038,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
 
     def guess_for(platform_key: str) -> str:
         try:
-            from ncm_watch import guess_watch_dir
+            from nowtune import guess_watch_dir
             found = guess_watch_dir(platform_key)
             return str(found) if found else ""
         except Exception:
@@ -1222,7 +1222,8 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     req_w, req_h = root.winfo_reqwidth(), root.winfo_reqheight()
     # give the window a little more room: the path fields are long and the
     # expand=True entry would otherwise squeeze the buttons
-    req_w = max(req_w, 880)
+    req_w = max(req_w, 920)
+    req_h = max(req_h, 470)
     sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
 
     def _frame_metrics():

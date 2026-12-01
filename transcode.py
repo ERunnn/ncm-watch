@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Real transcoding for ncm-watch.
+"""Real transcoding for nowtune.
 
 Decode via libsndfile (ctypes binding to lib/libsndfile_x64.dll, no numpy),
 encode via lameenc for MP3; libsndfile itself writes FLAC/WAV/OGG.
@@ -12,7 +12,7 @@ import logging
 import sys
 from pathlib import Path
 
-LOG = logging.getLogger("ncm-watch")
+LOG = logging.getLogger("nowtune")
 
 FROZEN = getattr(sys, "frozen", False)
 if FROZEN:

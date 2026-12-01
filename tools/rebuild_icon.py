@@ -45,7 +45,7 @@ im.save(SRC, optimize=True)
 print("logo.png ->", im.size)
 
 sizes = [(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (24, 24), (16, 16)]
-im.save(ROOT / "assets" / "ncm-watch.ico", format="ICO", sizes=sizes)
+im.save(ROOT / "assets" / "nowtune.ico", format="ICO", sizes=sizes)
 print("ico sizes:", sizes)
 
 buf = io.BytesIO()

@@ -11,7 +11,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-REPO = "ERunnn/ncm-watch"
+REPO = "ERunnn/nowtune"
 
 
 def sh(args, **kw):
@@ -43,10 +43,10 @@ def main() -> None:
     print(f"== build {version} ==")
     # PyInstaller wants to delete the previous exe; move it aside instead so the
     # sandbox's trash policy does not block the build.
-    old_exe = ROOT / "dist" / "ncm-watch.exe"
+    old_exe = ROOT / "dist" / "nowtune.exe"
     if old_exe.exists():
         for i in range(20):
-            candidate = ROOT / "dist" / f"ncm-watch.old{i}.exe"
+            candidate = ROOT / "dist" / f"nowtune.old{i}.exe"
             if candidate.exists():
                 continue
             try:
@@ -55,8 +55,8 @@ def main() -> None:
                 pass
             break
     build = sh([sys.executable, "-m", "PyInstaller", "--noconfirm",
-                "--onefile", "--noconsole", "--name", "ncm-watch",
-                "--icon", "assets/ncm-watch.ico", "--paths", "vendor",
+                "--onefile", "--noconsole", "--name", "nowtune",
+                "--icon", "assets/nowtune.ico", "--paths", "vendor",
                 "--add-data", "compat;compat",
                 "--add-data", "assets/icon32.b64;assets",
                 "--add-data", "assets/qr_wechat.png;assets",
@@ -65,13 +65,13 @@ def main() -> None:
                 "--add-binary", "lib/libsndfile_x64.dll;lib",
                 "--exclude-module", "rich", "--exclude-module", "markdown_it",
                 "--exclude-module", "mdurl", "--exclude-module", "pygments",
-                "--exclude-module", "PIL", "ncm_watch.py"])
+                "--exclude-module", "PIL", "nowtune.py"])
     if build.returncode != 0:
         print(build.stdout[-2000:], build.stderr[-2000:])
         raise SystemExit("build failed")
     shutil_copy = subprocess.run(["cmd", "/c", "copy", "/Y", "config.json", "dist\\config.json"],
                                   cwd=ROOT, capture_output=True, text=True)
-    exe = ROOT / "dist" / "ncm-watch.exe"
+    exe = ROOT / "dist" / "nowtune.exe"
     print(f"   exe: {exe.stat().st_size} bytes")
 
     print("== push ==")
@@ -110,7 +110,7 @@ def main() -> None:
         'header = "User-Agent: ncm-release"\n'
         'silent\nshow-error\n', encoding="utf-8")
     url = (f"https://uploads.github.com/repos/{REPO}/releases/{created['id']}/assets"
-           "?name=ncm-watch.exe")
+           "?name=nowtune.exe")
     rc = subprocess.call(["curl", "--config", str(cfg), "-X", "POST",
                           "--data-binary", f"@{exe}", url, "-o", ".tmp-up.json",
                           "-w", "   HTTP %{http_code} in %{time_total}s\n"])
