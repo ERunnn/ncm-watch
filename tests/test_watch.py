@@ -454,6 +454,23 @@ class WatcherTest(unittest.TestCase):
             self.assertEqual(len(produced), 1, produced)
             self.assertGreater(produced[0].stat().st_size, 0)
 
+    def test_kugou_sample(self):
+        """Kugou KGM vector must decrypt through the watcher."""
+        samples = ROOT / "samples"
+        if not (samples / "test_kugou_kgm.dat").is_file():
+            self.skipTest("samples/ not present")
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            (src / "song.kgm").write_bytes((samples / "test_kugou_kgm.dat").read_bytes())
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg["platforms"] = {"kugou": {"watch_dir": str(src), "enabled": True}}
+            cfg["stable_checks"] = 1
+            watcher = ncm_watch.Watcher(cfg)
+            watcher.scan_once()
+            produced = [p for p in src.glob("song.*") if p.suffix != ".kgm"]
+            self.assertEqual(len(produced), 1, produced)
+            self.assertEqual((watcher.converted, watcher.failed), (1, 0))
+
     def test_disabled_platform_is_skipped(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

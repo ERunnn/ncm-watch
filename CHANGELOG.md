@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-12-01
+
+### 适配
+
+- **酷狗音乐**：`.kgm` / `.kgma` / `.vpr` / `.kgg` / `.vgm`。
+  - v2 / v3 由 music-unlock 解密（LZMA 压缩大表密钥 + V2 掩码异或），已用官方样本验证。
+  - **v4**（新版）另需客户端 `KGMusicV3.db` 里的两张密钥表与 slot key：可用 `KGM_V4_SLOT_TABLE` / `KGM_V4_FILE_TABLE` / `KGM_V4_SLOT_KEYS` 指定；缺密钥时会明确报错而不是静默失败。
+  - 设置窗新增「酷狗音乐」标签页，自动识别 `Music/KuGou`、酷狗客户端数据目录等常见位置。
+
+
 ## [1.2.0] — 2026-12-01
 
 ### 适配
