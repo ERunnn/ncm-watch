@@ -716,6 +716,76 @@ def open_settings(config_path: Path) -> bool:
     return _open(config_path, load_config(config_path, quiet=True), daemon_already_running())
 
 
+def raise_existing_settings_window() -> bool:
+    """Bring an already open settings window to the front.
+
+    The window has no system title bar, so once the user clicks another
+    program it sinks behind everything and looks like it vanished. Double
+    clicking the exe again should give that window back, not open a second
+    copy. Returns True when an existing window was raised.
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        k = ctypes.windll.kernel32
+
+        # ctypes defaults every return value to a 32-bit int, which truncates
+        # 64-bit handles and silently breaks everything that follows.
+        k.OpenProcess.restype = wintypes.HANDLE
+        k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.QueryFullProcessImageNameW.restype = wintypes.BOOL
+        k.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+            ctypes.POINTER(wintypes.DWORD)]
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+
+        def process_path(pid: int) -> str:
+            handle = k.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+            if not handle:
+                return ""
+            try:
+                buf = ctypes.create_unicode_buffer(32768)
+                size = ctypes.c_ulong(len(buf))
+                if not k.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                    return ""
+                return buf.value
+            finally:
+                k.CloseHandle(handle)
+
+        mine = str(Path(sys.executable).resolve()).lower()
+        found: list[int] = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def callback(hwnd, _lparam):
+            if not u.IsWindowVisible(hwnd):
+                return True
+            cls = ctypes.create_unicode_buffer(64)
+            u.GetClassNameW(hwnd, cls, 64)
+            if cls.value != "TkTopLevel":
+                return True
+            pid = wintypes.DWORD()
+            u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if process_path(pid.value).lower() == mine:
+                found.append(hwnd)
+            return True
+
+        u.EnumWindows(callback, 0)
+        if not found:
+            return False
+        hwnd = found[0]
+        u.ShowWindow(hwnd, 9)            # SW_RESTORE
+        u.SetForegroundWindow(hwnd)
+        u.BringWindowToTop(hwnd)
+        LOG.info("已把已打开的设置窗口切到前台")
+        return True
+    except Exception as exc:
+        LOG.debug("查找已打开的设置窗口失败: %s", exc)
+        return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="监控网易云下载目录，自动解密新增的 .ncm 文件")
     parser.add_argument("--config", default=str(DEFAULT_CONFIG), help="配置文件路径")
@@ -738,6 +808,8 @@ def main() -> int:
             return run_daemon()
         # A normal double-click opens the settings window first. Saving it writes
         # config.json; a running worker picks the change up via mtime polling.
+        if raise_existing_settings_window():
+            return 0
         saved = open_settings(Path(args.config))
         if not saved:
             LOG.info("用户取消设置，退出")

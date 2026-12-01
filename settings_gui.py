@@ -326,27 +326,36 @@ def _make_borderless(win) -> None:
         pass
 
 
-def _apply_rounded_region(win, radius: int = 12) -> None:
-    """Round the window corners with a region.
+def _apply_rounded_corners(win) -> None:
+    """Let DWM round the corners instead of clipping them ourselves.
 
-    DWM's own rounded-corner attribute (33) only applies to windows that
-    still have a caption or thick frame, which overrideredirect removes — so
-    clip the corners ourselves. The straight edges keep their DWM shadow.
+    A GDI region is a pixel mask — its corners are hard-edged and visibly
+    jagged, and it also clips whatever sits in the corner (the Cancel button
+    was losing its bottom-right pixel). Windows 11 draws the corners itself
+    when the window carries a thick frame, and that is antialiased.
+
+    The thick frame also gives the window a resize hot zone along its edges.
+    The window is fixed size, so the only way to hit it is to drag the border
+    on purpose.
     """
     try:
         import ctypes
-        from ctypes import wintypes
+        u = ctypes.windll.user32
+        hwnd = u.GetParent(win.winfo_id()) or win.winfo_id()
 
-        hwnd = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
-        rect = wintypes.RECT()
-        ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect))
-        width = rect.right - rect.left
-        height = rect.bottom - rect.top
-        if width <= 0 or height <= 0:
-            return
-        region = ctypes.windll.gdi32.CreateRoundRectRgn(
-            0, 0, width + 1, height + 1, radius * 2, radius * 2)
-        ctypes.windll.user32.SetWindowRgn(hwnd, region, True)
+        GWL_STYLE = -16
+        WS_THICKFRAME = 0x00040000
+        WS_MAXIMIZEBOX = 0x00010000
+        style = u.GetWindowLongW(hwnd, GWL_STYLE)
+        # the thick frame is what makes DWM round the corners, but it would
+        # also let a double click on the drag strip maximise the window —
+        # maximise was dropped on purpose, so take the button away
+        u.SetWindowLongW(hwnd, GWL_STYLE,
+                         (style | WS_THICKFRAME) & ~WS_MAXIMIZEBOX)
+
+        pref = ctypes.c_int(2)  # DWMWCP_ROUND
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd, 33, ctypes.byref(pref), ctypes.sizeof(pref))
     except Exception:
         pass
 
@@ -1290,7 +1299,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     root.deiconify()
     root.lift()
     root.focus_force()
-    root.after(10, lambda: _apply_rounded_region(root))
+    root.after(10, lambda: _apply_rounded_corners(root))
 
     def recenter() -> None:
         """After mapping, measure the real frame and place it pixel-exact.
