@@ -27,7 +27,7 @@ KEY_TO_LABEL = {key: label for key, label in FORMATS}
 # ---- design tokens ---------------------------------------------------------
 # Brand red (#FF0000, from the logo) stays the brand mark; interactive fills use
 # a slightly deepened red so white label text clears 4.5:1 contrast.
-FOOT_H = 58          # height of both bottom bars, so their rules line up
+FOOT_H = 56          # height of both bottom bars, so their rules line up
 BRAND = "#FF0000"
 ACCENT = "#D32029"
 ACCENT_HOVER = "#B71C26"
@@ -86,9 +86,7 @@ def _paint_caption(win) -> None:
 
 def _center_over(parent, win) -> None:
     """Centre a Toplevel's OUTER frame over the parent's outer frame.
-
-    geometry() anchors the client area, so the title-bar offset is compensated.
-    """
+    geometry() anchors the client area, so the title-bar offset is compensated."""
     try:
         import ctypes
         from ctypes import wintypes
@@ -108,12 +106,9 @@ def _center_over(parent, win) -> None:
 def _present_over(parent, win) -> None:
     """Place a modal over its parent and show it in one go.
 
-    A Toplevel is mapped at (0,0) the instant it is created, so a window that
-    is centred afterwards visibly jumps across the screen. Withdraw it while it
-    is built and measured, then position and show it — no flash.
-
-    Uses Tk's own coordinates throughout; GetWindowRect would mix physical
-    pixels with Tk's logical ones on a scaled display.
+    A Toplevel is mapped the instant it is created, so a window centred
+    afterwards visibly jumps across the screen. Withdraw it while it is built
+    and measured, then position and show it — no flash.
     """
     try:
         win.update_idletasks()
@@ -282,6 +277,12 @@ class _CaptionButton:
         self.command()
 
 
+DWMWA_WINDOW_CORNER_PREFERENCE = 33
+DWMWA_BORDER_COLOR = 34
+DWMWCP_ROUND = 2
+DWMWA_COLOR_NONE = 0xFFFFFFFE
+
+
 def _make_borderless(win) -> None:
     """Drop the system title bar and give the window its own shadow.
 
@@ -309,11 +310,7 @@ def _make_borderless(win) -> None:
             hwnd, ctypes.byref(MARGINS(-1, -1, -1, -1)))
 
         # keep the window on the taskbar / alt-tab list
-        GWL_EXSTYLE = -20
-        WS_EX_APPWINDOW = 0x00040000
-        style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-        ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE,
-                                            style | WS_EX_APPWINDOW)
+        _ensure_taskbar(win)
 
         # Windows 11 rounded corners (attribute 33); ignored on older builds
         try:
@@ -326,36 +323,84 @@ def _make_borderless(win) -> None:
         pass
 
 
-def _apply_rounded_corners(win) -> None:
-    """Let DWM round the corners instead of clipping them ourselves.
+def _ensure_taskbar(win) -> None:
+    """Give the borderless window a taskbar button.
 
-    A GDI region is a pixel mask — its corners are hard-edged and visibly
-    jagged, and it also clips whatever sits in the corner (the Cancel button
-    was losing its bottom-right pixel). Windows 11 draws the corners itself
-    when the window carries a thick frame, and that is antialiased.
-
-    The thick frame also gives the window a resize hot zone along its edges.
-    The window is fixed size, so the only way to hit it is to drag the border
-    on purpose.
+    Tk marks override-redirect toplevels as WS_EX_TOOLWINDOW, and a tool window
+    never gets a taskbar entry. Tk re-applies that style every time the window
+    is mapped, so this has to run after deiconify() as well as at build time.
     """
     try:
         import ctypes
+
         u = ctypes.windll.user32
         hwnd = u.GetParent(win.winfo_id()) or win.winfo_id()
+        for target in (hwnd, win.winfo_id()):
+            ex = u.GetWindowLongW(target, -20)  # GWL_EXSTYLE
+            ex = (ex | 0x00040000) & ~0x00000080  # +APPWINDOW, -TOOLWINDOW
+            u.SetWindowLongW(target, -20, ex)
+            u.SetWindowPos(target, 0, 0, 0, 0, 0,
+                           0x0001 | 0x0002 | 0x0004 | 0x0020)  # NOSIZE|NOMOVE|NOZORDER|FRAMECHANGED
+    except Exception:
+        pass
 
-        GWL_STYLE = -16
-        WS_THICKFRAME = 0x00040000
-        WS_MAXIMIZEBOX = 0x00010000
-        style = u.GetWindowLongW(hwnd, GWL_STYLE)
-        # the thick frame is what makes DWM round the corners, but it would
-        # also let a double click on the drag strip maximise the window —
-        # maximise was dropped on purpose, so take the button away
-        u.SetWindowLongW(hwnd, GWL_STYLE,
-                         (style | WS_THICKFRAME) & ~WS_MAXIMIZEBOX)
 
-        pref = ctypes.c_int(2)  # DWMWCP_ROUND
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(
-            hwnd, 33, ctypes.byref(pref), ctypes.sizeof(pref))
+def _round_window(win, radius: int = 12) -> None:
+    """Round the window corners without the stair-stepped edges.
+
+    A GDI region is a 1-bit mask, so its corners alias badly. Windows 11 can
+    round a borderless window itself (attribute 33), and the frame colour
+    attribute is then set to "no border" so no accent-coloured 1px line shows
+    up along the edges. Only builds that reject the attribute fall back to the
+    region, where the corners are square-ish but still not clipped content.
+    """
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        dwm = ctypes.windll.dwmapi
+        u = ctypes.windll.user32
+        hwnd = u.GetParent(win.winfo_id()) or win.winfo_id()
+        pref = ctypes.c_int(DWMWCP_ROUND)
+        hr = dwm.DwmSetWindowAttribute(
+            hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+            ctypes.byref(pref), ctypes.sizeof(pref))
+        if hr == 0:
+            none = ctypes.c_int(DWMWA_COLOR_NONE)
+            dwm.DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR,
+                                      ctypes.byref(none), ctypes.sizeof(none))
+            return
+        rect = wintypes.RECT()
+        u.GetWindowRect(hwnd, ctypes.byref(rect))
+        width = rect.right - rect.left
+        height = rect.bottom - rect.top
+        if width <= 0 or height <= 0:
+            return
+        region = ctypes.windll.gdi32.CreateRoundRectRgn(
+            0, 0, width + 1, height + 1, radius * 2, radius * 2)
+        u.SetWindowRgn(hwnd, region, True)
+    except Exception:
+        pass
+
+
+def _minimise(win) -> None:
+    """Minimise a window that has no system title bar.
+
+    Tk refuses iconify() on override-redirect windows ("override-redirect flag
+    is set"), so ask the shell to minimise it — the window keeps a taskbar
+    entry, which is what brings it back.
+    """
+    try:
+        import ctypes
+
+        u = ctypes.windll.user32
+        hwnd = u.GetParent(win.winfo_id()) or win.winfo_id()
+        u.ShowWindow(hwnd, 6)  # SW_MINIMIZE
+        return
+    except Exception:
+        pass
+    try:
+        win.iconify()
     except Exception:
         pass
 
@@ -812,7 +857,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     # Keep the window unmapped until it has been positioned; otherwise Tk
     # paints it at (0,0) for a frame before it jumps to the centre.
     root.withdraw()
-    root.title("")  # logo only: the title-bar text is intentionally empty
+    root.title("NowTune 设置")  # taskbar / alt-tab label; the bar itself is custom
     root.configure(bg=BG)
     root.resizable(False, False)
     icon = _load_icon32()
@@ -934,7 +979,8 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
 
     winctl = tk.Frame(capbar, bg=SURFACE)
     winctl.pack(side="right", padx=(0, 8))
-    _CaptionButton(winctl, "min", root.iconify, SURFACE, TEXT2, "#EDEFF2", TEXT)
+    _CaptionButton(winctl, "min", lambda: _minimise(root),
+                   SURFACE, TEXT2, "#EDEFF2", TEXT)
     _CaptionButton(winctl, "close", close_window, SURFACE, TEXT2, "#D32029", "#FFFFFF")
 
     # Page-level action (the per-platform "monitor this" switch). It lives in
@@ -944,8 +990,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     tk.Label(page_action, text="监控这个平台", bg=SURFACE, fg=TEXT2,
              font=(FONT_FAMILY, 8)).pack(side="left", padx=(0, 8))
 
-    # the empty part of the strip acts as the title bar: drag to move,
-    # double click to maximise
+    # the empty part of the strip acts as the title bar: drag to move
     capbar.bind("<Button-1>", lambda e: _start_window_drag(root, e))
 
     tk.Label(sidebar, text="监控平台", bg=SIDEBAR, fg=MUTED,
@@ -975,24 +1020,24 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     def build_platform_page(platform: dict) -> None:
         key, name, suffixes = platform["key"], platform["name"], platform["suffixes"]
         pdir, _penabled, pout = platform_vars[key]
-        page = tk.Frame(pages, bg=SURFACE, padx=24, pady=10)
+        page = tk.Frame(pages, bg=SURFACE, padx=24, pady=16)
         page.grid(row=0, column=0, sticky="nsew")
 
         # Two directory fields share one geometry: [entry ………][浏览…]. Both rows
         # end at the same right edge and carry a single button, so the button
         # column reads as one vertical line instead of a staircase.
         tk.Label(page, text="下载目录", bg=SURFACE, fg=TEXT2, font=FONT,
-                 anchor="w").pack(fill="x", pady=(0, 5))
+                 anchor="w").pack(fill="x", pady=(0, 7))
         row = tk.Frame(page, bg=SURFACE)
         row.pack(fill="x")
-        entry = ttk.Entry(row, textvariable=pdir, style="Field.TEntry", width=18)
+        entry = ttk.Entry(row, textvariable=pdir, style="Field.TEntry")
         entry.pack(side="left", fill="x", expand=True)
         browse = ttk.Button(row, text="浏览…", style="Quiet.TButton",
                             command=lambda: browse_for(pdir, f"选择{name}下载目录"))
         browse.pack(side="left", padx=(8, 0))
 
         status_row = tk.Frame(page, bg=SURFACE)
-        status_row.pack(fill="x", pady=(4, 0))
+        status_row.pack(fill="x", pady=(6, 0))
         # "自动识别" is a fallback, not a peer of the fields: it is a text link on
         # the status line, right-aligned with the button column above. It has to
         # claim its space first, otherwise a long status message squeezes it
@@ -1006,25 +1051,36 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
         status.pack(side="left", fill="x", expand=True)
 
         tk.Label(page, text="输出目录", bg=SURFACE, fg=TEXT2, font=FONT,
-                 anchor="w").pack(fill="x", pady=(14, 5))
+                 anchor="w").pack(fill="x", pady=(22, 7))
         out_row = tk.Frame(page, bg=SURFACE)
         out_row.pack(fill="x")
-        out_entry = ttk.Entry(out_row, textvariable=pout, style="Field.TEntry", width=18)
+        out_entry = ttk.Entry(out_row, textvariable=pout, style="Field.TEntry")
         out_entry.pack(side="left", fill="x", expand=True)
         out_browse = ttk.Button(out_row, text="浏览…", style="Quiet.TButton",
                                 command=lambda: browse_for(pout, f"选择{name}输出目录"))
         out_browse.pack(side="left", padx=(8, 0))
         tk.Label(page, text="留空则输出到监控目录",
                  bg=SURFACE, fg=MUTED, font=(FONT_FAMILY, 8), anchor="w").pack(
-            fill="x", pady=(4, 0))
+            fill="x", pady=(6, 0))
 
         formats = tk.Frame(page, bg=SURFACE)
-        formats.pack(fill="x", pady=(18, 0))
+        formats.pack(fill="x", pady=(30, 0))
+        rule(formats, pady=(0, 12))
         tk.Label(formats, text="加密格式", bg=SURFACE, fg=MUTED,
                  font=(FONT_FAMILY, 8), anchor="w").pack(fill="x")
-        tk.Label(formats, text="  ".join(suffixes), bg=SURFACE, fg=TEXT2,
-                 font=("Consolas", 8), anchor="w", justify="left",
-                 wraplength=470).pack(fill="x", pady=(2, 0))
+        suffix_label = tk.Label(formats, text="  ".join(suffixes), bg=SURFACE, fg=TEXT2,
+                                font=("Consolas", 8), anchor="w", justify="left",
+                                wraplength=430)
+        suffix_label.pack(fill="x", pady=(4, 0))
+
+        def _fit_suffixes(event, label=suffix_label) -> None:
+            # wraplength must match the width the label really gets: a label
+            # that asks for one line count and wraps into more is clipped by
+            # the window that sized itself from the wrong request.
+            if event.width > 20 and abs(int(label.cget("wraplength")) - event.width) > 2:
+                label.configure(wraplength=event.width)
+
+        formats.bind("<Configure>", _fit_suffixes)
 
         page_widgets[key] = {
             "title": name, "subtitle": f"支持 {len(suffixes)} 种加密格式",
@@ -1038,25 +1094,25 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
         page.grid(row=0, column=0, sticky="nsew")
 
         tk.Label(page, text="输出格式", bg=SURFACE, fg=TEXT2, font=FONT,
-                 anchor="w").pack(fill="x", pady=(0, 5))
+                 anchor="w").pack(fill="x", pady=(0, 7))
         combo = ttk.Combobox(page, style="Field.TCombobox",
                              values=[label for _, label in FORMATS],
-                             state="readonly", width=14)
+                             state="readonly", width=30)
         combo.set(KEY_TO_LABEL.get(fmt.get(), FORMATS[0][1]))
         combo.pack(anchor="w")
         tk.Label(page, text="转换会重编码，无损转 MP3 有音质损失",
                  bg=SURFACE, fg=MUTED, font=(FONT_FAMILY, 8), anchor="w").pack(
-            fill="x", pady=(5, 0))
+            fill="x", pady=(7, 0))
 
         bottom = tk.Frame(page, bg=SURFACE)
-        bottom.pack(fill="x", pady=(20, 0))
-        rule(bottom, pady=(0, 10))
+        bottom.pack(fill="x", pady=(30, 0))
+        rule(bottom, pady=(0, 12))
         tk.Label(bottom, text="后台行为", bg=SURFACE, fg=MUTED,
-                 font=(FONT_FAMILY, 8), anchor="w").pack(fill="x", pady=(0, 8))
+                 font=(FONT_FAMILY, 8), anchor="w").pack(fill="x", pady=(0, 10))
 
         def switch_row(title: str, hint: str, var, command=None) -> None:
             row = tk.Frame(bottom, bg=SURFACE)
-            row.pack(fill="x", pady=(0, 8))
+            row.pack(fill="x", pady=(0, 10))
             sw = _Switch(row, var, command=command)
             sw.pack(side="left", padx=(0, 12))
             tk.Label(row, text=title, bg=SURFACE, fg=TEXT, font=FONT,
@@ -1169,17 +1225,20 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     build_general_page()
 
     # ---- footer ------------------------------------------------------------
+    # Both bottom bars share one height so their rules land on the same line.
     footer = tk.Frame(content, bg=SURFACE, height=FOOT_H)
     footer.pack(side="bottom", fill="x")
     footer.pack_propagate(False)
     tk.Frame(footer, bg=RULE, height=1).pack(fill="x", side="top")
-    inner = tk.Frame(footer, bg=SURFACE, padx=24, pady=12)
-    inner.pack(fill="x")
+    inner = tk.Frame(footer, bg=SURFACE, padx=24)
+    inner.pack(fill="both", expand=True)
     btns = tk.Frame(inner, bg=SURFACE)
     btns.pack(side="right")
     ttk.Button(btns, text="取消", style="Ghost.TButton",
                command=root.destroy).pack(side="left", padx=(0, 8))
-    hint = "后台运行中 · 保存后自动生效" if running else "保存后自动开始监控"
+    # While the daemon is live, closing this window must not read as "stop
+    # converting" — say so instead of talking about saving.
+    hint = "后台监控中 · 关闭窗口不影响监控" if running else "保存后自动开始监控"
     tk.Label(inner, text=hint, bg=SURFACE, fg=MUTED, font=(FONT_FAMILY, 8),
              anchor="w").pack(side="left")
 
@@ -1238,11 +1297,11 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
 
     # App-wide settings are not a platform, so they do not get a sidebar row:
     # a gear in the sidebar footer opens them and lights up while they are open.
-    support = tk.Frame(sidebar, bg=SIDEBAR, padx=10, height=FOOT_H)
+    support = tk.Frame(sidebar, bg=SIDEBAR, height=FOOT_H)
     support.pack(side="bottom", fill="x")
     support.pack_propagate(False)
     tk.Frame(support, bg=RULE, height=1).pack(fill="x", side="top")
-    support_row = tk.Frame(support, bg=SIDEBAR)
+    support_row = tk.Frame(support, bg=SIDEBAR, padx=10)
     support_row.pack(fill="both", expand=True)
     gear = _GearButton(support_row, lambda: select("general"))
     gear.pack(side="left")
@@ -1267,11 +1326,9 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     root.update_idletasks()
     # Exact centring: Tk's geometry() positions the CLIENT area, so the title
     # bar / borders must be compensated or the window sits a few px off.
-    req_w, req_h = root.winfo_reqwidth(), root.winfo_reqheight()
-    # give the window a little more room: the path fields are long and the
-    # expand=True entry would otherwise squeeze the buttons
-    req_w = max(req_w, 920)
-    req_h = max(req_h, 470)
+    # A floor keeps the panel from looking cramped on the narrowest page.
+    req_w = max(root.winfo_reqwidth(), 704)
+    req_h = max(root.winfo_reqheight(), 440)
     sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
 
     def _frame_metrics():
@@ -1295,32 +1352,28 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     client_y = max(0, (sh - outer_h) // 2) + outer_dh
     root.geometry(f"{req_w}x{req_h}+{client_x}+{client_y}")
     root.update_idletasks()
+    # round the corners while the window is still hidden, so the first frame the
+    # user sees already has smooth corners
+    _round_window(root)
     # show it only now that it sits in the right place
     root.deiconify()
+    _ensure_taskbar(root)
     root.lift()
     root.focus_force()
-    root.after(10, lambda: _apply_rounded_corners(root))
 
     def recenter() -> None:
-        """After mapping, measure the real frame and place it pixel-exact.
-
-        Only moves the window when it is actually off by more than a couple of
-        pixels — nudging it for a one-pixel difference would be visible as a
-        twitch right after the window appears.
-        """
+        """After mapping, measure the real frame and place it pixel-exact."""
         try:
             _, rect = _frame_metrics()
             w, h = rect.right - rect.left, rect.bottom - rect.top
             dx = root.winfo_x() - rect.left
             dy = root.winfo_y() - rect.top
-            target_x = max(0, (sw - w) // 2) + dx
-            target_y = max(0, (sh - h) // 2) + dy
-            if abs(target_x - root.winfo_x()) > 2 or abs(target_y - root.winfo_y()) > 2:
-                root.geometry(f"+{target_x}+{target_y}")
+            root.geometry(f"+{max(0, (sw - w) // 2) + dx}+{max(0, (sh - h) // 2) + dy}")
         except Exception:
             pass
 
     root.after(60, recenter)
+
     root.mainloop()
     return saved["ok"]
 
