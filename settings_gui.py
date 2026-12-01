@@ -292,16 +292,6 @@ def _make_borderless(win) -> None:
         pass
 
 
-def _clear_region(win) -> None:
-    """Drop the rounded-corner region (used when the window is maximised)."""
-    try:
-        import ctypes
-        hwnd = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
-        ctypes.windll.user32.SetWindowRgn(hwnd, 0, True)
-    except Exception:
-        pass
-
-
 def _apply_rounded_region(win, radius: int = 12) -> None:
     """Round the window corners with a region.
 
@@ -860,12 +850,10 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     brand = tk.Frame(sidebar, bg=SIDEBAR, padx=16, pady=5)
     brand.pack(fill="x")
     brand.bind("<Button-1>", lambda e: _start_window_drag(root, e))
-    brand.bind("<Double-Button-1>", lambda _e: toggle_maximize())
     if icon is not None:
         logo = tk.Label(brand, image=icon, bg=SIDEBAR, cursor="hand2")
         logo.pack(side="left", padx=(0, 10))
         logo.bind("<Button-1>", lambda e: _start_window_drag(root, e))
-        logo.bind("<Double-Button-1>", lambda _e: toggle_maximize())
     brand_text = tk.Frame(brand, bg=SIDEBAR)
     brand_text.pack(side="left")
     tk.Label(brand_text, text="ncm-watch", bg=SIDEBAR, fg=TEXT,
@@ -887,22 +875,6 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     capbar.pack(fill="x", side="top")
     capbar.pack_propagate(False)
 
-    winstate = {"max": False, "geom": ""}
-
-    def toggle_maximize() -> None:
-        if winstate["max"]:
-            root.geometry(winstate["geom"])
-            winstate["max"] = False
-            root.after(60, lambda: _apply_rounded_region(root))
-        else:
-            winstate["geom"] = root.geometry()
-            sw = root.winfo_screenwidth()
-            sh = root.winfo_screenheight()
-            root.geometry(f"{sw}x{sh - 40}+0+0")
-            winstate["max"] = True
-            # a maximised window should not keep the rounded corners
-            root.after(60, lambda: _clear_region(root))
-
     def close_window() -> None:
         saved["ok"] = False
         root.destroy()
@@ -917,7 +889,6 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     winctl = tk.Frame(capbar, bg=SURFACE)
     winctl.pack(side="right", padx=(0, 8))
     _CaptionButton(winctl, "min", root.iconify, SURFACE, TEXT2, "#EDEFF2", TEXT)
-    _CaptionButton(winctl, "max", toggle_maximize, SURFACE, TEXT2, "#EDEFF2", TEXT)
     _CaptionButton(winctl, "close", close_window, SURFACE, TEXT2, "#D32029", "#FFFFFF")
 
     # Page-level action (the per-platform "monitor this" switch). It lives in
@@ -930,9 +901,6 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     # the empty part of the strip acts as the title bar: drag to move,
     # double click to maximise
     capbar.bind("<Button-1>", lambda e: _start_window_drag(root, e))
-    capbar.bind("<Double-Button-1>", lambda _e: toggle_maximize())
-    for child in winctl.winfo_children():
-        child.bind("<Double-Button-1>", lambda _e: toggle_maximize())
 
     tk.Label(sidebar, text="监控平台", bg=SIDEBAR, fg=MUTED,
              font=(FONT_FAMILY, 8), anchor="w").pack(fill="x", padx=18, pady=(4, 3))
@@ -971,7 +939,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
                  anchor="w").pack(fill="x", pady=(0, 5))
         row = tk.Frame(page, bg=SURFACE)
         row.pack(fill="x")
-        entry = ttk.Entry(row, textvariable=pdir, style="Field.TEntry")
+        entry = ttk.Entry(row, textvariable=pdir, style="Field.TEntry", width=34)
         entry.pack(side="left", fill="x", expand=True)
         browse = ttk.Button(row, text="浏览…", style="Quiet.TButton",
                             command=lambda: browse_for(pdir, f"选择{name}下载目录"))
@@ -995,7 +963,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
                  anchor="w").pack(fill="x", pady=(14, 5))
         out_row = tk.Frame(page, bg=SURFACE)
         out_row.pack(fill="x")
-        out_entry = ttk.Entry(out_row, textvariable=pout, style="Field.TEntry")
+        out_entry = ttk.Entry(out_row, textvariable=pout, style="Field.TEntry", width=34)
         out_entry.pack(side="left", fill="x", expand=True)
         out_browse = ttk.Button(out_row, text="浏览…", style="Quiet.TButton",
                                 command=lambda: browse_for(pout, f"选择{name}输出目录"))
@@ -1006,7 +974,6 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
 
         formats = tk.Frame(page, bg=SURFACE)
         formats.pack(fill="x", pady=(18, 0))
-        rule(formats, pady=(0, 10))
         tk.Label(formats, text="加密格式", bg=SURFACE, fg=MUTED,
                  font=(FONT_FAMILY, 8), anchor="w").pack(fill="x")
         tk.Label(formats, text="  ".join(suffixes), bg=SURFACE, fg=TEXT2,
@@ -1253,6 +1220,9 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     # Exact centring: Tk's geometry() positions the CLIENT area, so the title
     # bar / borders must be compensated or the window sits a few px off.
     req_w, req_h = root.winfo_reqwidth(), root.winfo_reqheight()
+    # give the window a little more room: the path fields are long and the
+    # expand=True entry would otherwise squeeze the buttons
+    req_w = max(req_w, 880)
     sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
 
     def _frame_metrics():
