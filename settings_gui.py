@@ -85,7 +85,9 @@ def _paint_caption(win) -> None:
 
 def _center_over(parent, win) -> None:
     """Centre a Toplevel's OUTER frame over the parent's outer frame.
-    geometry() anchors the client area, so the title-bar offset is compensated."""
+
+    geometry() anchors the client area, so the title-bar offset is compensated.
+    """
     try:
         import ctypes
         from ctypes import wintypes
@@ -98,6 +100,37 @@ def _center_over(parent, win) -> None:
         dx = win.winfo_x() - rc.left     # client offset inside its own frame
         dy = win.winfo_y() - rc.top
         win.geometry(f"+{rp.left + (pw - cw) // 2 + dx}+{rp.top + (ph - ch) // 2 + dy}")
+    except Exception:
+        pass
+
+
+def _present_over(parent, win) -> None:
+    """Place a modal over its parent and show it in one go.
+
+    A Toplevel is mapped at (0,0) the instant it is created, so a window that
+    is centred afterwards visibly jumps across the screen. Withdraw it while it
+    is built and measured, then position and show it — no flash.
+
+    Uses Tk's own coordinates throughout; GetWindowRect would mix physical
+    pixels with Tk's logical ones on a scaled display.
+    """
+    try:
+        win.update_idletasks()
+        w = win.winfo_reqwidth()
+        h = win.winfo_reqheight()
+        if parent is not None:
+            x = parent.winfo_rootx() + (parent.winfo_width() - w) // 2
+            y = parent.winfo_rooty() + (parent.winfo_height() - h) // 2
+        else:
+            x = (win.winfo_screenwidth() - w) // 2
+            y = (win.winfo_screenheight() - h) // 3
+        win.geometry(f"{w}x{h}+{max(0, x)}+{max(0, y)}")
+    except Exception:
+        pass
+    try:
+        win.deiconify()
+        win.lift()
+        win.focus_set()
     except Exception:
         pass
 
@@ -609,6 +642,8 @@ def _modal(parent, title_text: str, body_text: str, buttons: list[tuple[str, str
     from tkinter import ttk
 
     top = tk.Toplevel(parent) if parent is not None else tk.Toplevel()
+    # stay unmapped until it is positioned, otherwise it shows up at (0,0)
+    top.withdraw()
     top.title("")
     top.configure(bg=SURFACE)
     top.resizable(False, False)
@@ -618,10 +653,6 @@ def _modal(parent, title_text: str, body_text: str, buttons: list[tuple[str, str
         top._icon = icon  # keep a reference alive
     if parent is not None:
         top.transient(parent)
-    try:
-        top.grab_set()
-    except tk.TclError:
-        pass
 
     if title_text:
         tk.Label(top, text=title_text, bg=SURFACE, fg=TEXT,
@@ -654,7 +685,11 @@ def _modal(parent, title_text: str, body_text: str, buttons: list[tuple[str, str
         top.bind("<Return>", lambda _e: choose(primary_idx))
     top.protocol("WM_DELETE_WINDOW", lambda: choose(-1))
     top.update_idletasks()
-    _center_over(parent, top)
+    _present_over(parent, top)
+    try:
+        top.grab_set()
+    except tk.TclError:
+        pass
     _paint_caption(top)
     if parent is not None:
         top.focus_force()
@@ -687,14 +722,11 @@ def show_feed_token(parent) -> None:
     import tkinter as tk
 
     win = tk.Toplevel(parent)
+    win.withdraw()   # hidden until it is positioned (no (0,0) flash)
     win.title("投喂 Token")
     win.configure(bg=SURFACE)
     win.resizable(False, False)
     win.transient(parent)
-    try:
-        win.grab_set()
-    except tk.TclError:
-        pass
 
     tk.Label(
         win,
@@ -732,7 +764,11 @@ def show_feed_token(parent) -> None:
 
     win.bind("<Escape>", lambda _e: win.destroy())
     win.update_idletasks()
-    _center_over(parent, win)
+    _present_over(parent, win)
+    try:
+        win.grab_set()
+    except tk.TclError:
+        pass
     _paint_caption(win)
     win.wait_window()
 
@@ -1254,13 +1290,21 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     root.after(10, lambda: _apply_rounded_region(root))
 
     def recenter() -> None:
-        """After mapping, measure the real frame and place it pixel-exact."""
+        """After mapping, measure the real frame and place it pixel-exact.
+
+        Only moves the window when it is actually off by more than a couple of
+        pixels — nudging it for a one-pixel difference would be visible as a
+        twitch right after the window appears.
+        """
         try:
             _, rect = _frame_metrics()
             w, h = rect.right - rect.left, rect.bottom - rect.top
             dx = root.winfo_x() - rect.left
             dy = root.winfo_y() - rect.top
-            root.geometry(f"+{max(0, (sw - w) // 2) + dx}+{max(0, (sh - h) // 2) + dy}")
+            target_x = max(0, (sw - w) // 2) + dx
+            target_y = max(0, (sh - h) // 2) + dy
+            if abs(target_x - root.winfo_x()) > 2 or abs(target_y - root.winfo_y()) > 2:
+                root.geometry(f"+{target_x}+{target_y}")
         except Exception:
             pass
 
