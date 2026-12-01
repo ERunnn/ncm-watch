@@ -45,11 +45,16 @@ def main() -> None:
     # sandbox's trash policy does not block the build.
     old_exe = ROOT / "dist" / "ncm-watch.exe"
     if old_exe.exists():
-        try:
-            old_exe.rename(ROOT / "dist" / "ncm-watch.prev.exe")
-        except OSError:
-            pass
-    build = sh([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
+        for i in range(20):
+            candidate = ROOT / "dist" / f"ncm-watch.old{i}.exe"
+            if candidate.exists():
+                continue
+            try:
+                old_exe.rename(candidate)
+            except OSError:
+                pass
+            break
+    build = sh([sys.executable, "-m", "PyInstaller", "--noconfirm",
                 "--onefile", "--noconsole", "--name", "ncm-watch",
                 "--icon", "assets/ncm-watch.ico", "--paths", "vendor",
                 "--add-data", "compat;compat",
