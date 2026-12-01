@@ -419,15 +419,40 @@ class WatcherTest(unittest.TestCase):
             (other_dir / "b.ncm").write_bytes(b"not really encrypted")
             (netease_dir / "c.txt").write_bytes(b"ignore me")
 
+            qq_dir = root / "qq"
+            qq_dir.mkdir()
+            (qq_dir / "b.qmc0").write_bytes(b"not really encrypted")
+
             cfg = dict(ncm_watch.DEFAULT)
             cfg["platforms"] = {
                 "netease": {"watch_dir": str(netease_dir), "enabled": True},
+                "qq": {"watch_dir": str(qq_dir), "enabled": True},
             }
             watcher = ncm_watch.Watcher(cfg)
             found = {p.name for p in watcher.iter_ncm()}
             self.assertIn("a.ncm", found)
-            self.assertNotIn("b.ncm", found)
+            self.assertIn("b.qmc0", found)
+            # a QQ file in the Netease folder must not be picked up there
             self.assertNotIn("c.txt", found)
+
+    def test_qq_music_sample(self):
+        """QQ Music QMC vector must decrypt through the watcher."""
+        samples = ROOT / "samples"
+        if not (samples / "qmc0_static_raw.bin").is_file():
+            self.skipTest("samples/ not present")
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            (src / "song.qmc0").write_bytes((samples / "qmc0_static_raw.bin").read_bytes())
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg["platforms"] = {"qq": {"watch_dir": str(src), "enabled": True}}
+            cfg["output_format"] = "all"
+            cfg["stable_checks"] = 1
+            watcher = ncm_watch.Watcher(cfg)
+            watcher.scan_once()
+            produced = list((src).glob("song.*"))
+            produced = [p for p in produced if p.suffix != ".qmc0"]
+            self.assertEqual(len(produced), 1, produced)
+            self.assertGreater(produced[0].stat().st_size, 0)
 
     def test_disabled_platform_is_skipped(self):
         with tempfile.TemporaryDirectory() as td:

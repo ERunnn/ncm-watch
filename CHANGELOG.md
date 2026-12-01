@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-12-01
+
+### 适配
+
+- **QQ 音乐**：19 种加密格式 —— `.qmc0/.qmc2/.qmc3/.qmc6/.qmc8/.qmcflac/.qmcflac1/.qmcogg/.qmcogg1/.tkm/.mflac/.mflac0/.mflac1/.mgg/.mgg0/.mgg1/.mgg2/.mgg3/.mma3`。
+  - 解密后端 [music-unlock](https://github.com/zqy857/music-unlock)（MIT，纯标准库），覆盖 Map / 静态表 / RC4 三种子算法与 TEA 密钥解密。
+  - 设置窗新增「QQ 音乐」标签页，自动识别 `Music/QQMusic`、`Documents/QQMusic`、腾讯客户端目录等常见位置。
+
+### 新增
+
+- **格式兜底**：解密后的字节无法嗅探时，按后缀推断音频格式（`.mflac`→FLAC、`.mgg`→Ogg、`.mg3d`→WAV 等），避免误判为未知格式。
+
+
 ## [1.1.0] — 2026-12-01
 
 首个多平台版本：设置窗按平台分区，每个平台可以单独设置下载目录。

@@ -79,8 +79,39 @@ PLATFORMS: list[dict] = [
             "Music/Netease Cloud Music",
         ],
     },
+    {
+        "key": "qq",
+        "name": "QQ 音乐",
+        "suffixes": (
+            ".qmc0", ".qmc2", ".qmc3", ".qmc6", ".qmc8", ".qmcflac", ".qmcflac1",
+            ".qmcogg", ".qmcogg1", ".tkm", ".mflac", ".mflac0", ".mflac1",
+            ".mgg", ".mgg0", ".mgg1", ".mgg2", ".mgg3", ".mma3",
+        ),
+        "candidates": [
+            "Music/QQMusic",
+            "Documents/QQMusic",
+            "AppData/Roaming/Tencent/QQMusic",
+            "AppData/Local/Tencent/QQMusic",
+            "Program Files/Tencent/QQMusic",
+            "Program Files (x86)/Tencent/QQMusic",
+        ],
+    },
 ]
 PLATFORM_BY_KEY = {p["key"]: p for p in PLATFORMS}
+
+# Fallback when the decrypted bytes cannot be sniffed: most encrypted suffixes
+# imply their audio format (QQ Music's .mflac is FLAC, .mgg is Ogg, ...).
+FORMAT_HINTS = {
+    ".qmcflac": "flac", ".qmcflac1": "flac", ".mflac": "flac",
+    ".mflac0": "flac", ".mflac1": "flac",
+    ".qmcogg": "ogg", ".qmcogg1": "ogg", ".mgg": "ogg", ".mgg0": "ogg",
+    ".mgg1": "ogg", ".mgg2": "ogg", ".mgg3": "ogg", ".mma3": "ogg",
+    ".qmc0": "mp3", ".qmc2": "mp3", ".qmc3": "mp3", ".qmc6": "mp3",
+    ".qmc8": "mp3", ".tkm": "mp3",
+    ".kgm": "flac", ".kgma": "flac", ".vpr": "flac", ".kgg": "flac",
+    ".vgm": "flac", ".kwm": "mp3",
+    ".x2m": "m4a", ".x3m": "m4a", ".mg3d": "wav",
+}
 DEFAULT = {
     "watch_dir": "",          # legacy: empty = auto-detect common download folders
     "platforms": {},          # platform key -> {"watch_dir": str, "enabled": bool}
@@ -443,7 +474,10 @@ class Watcher:
                 result = unlock_decrypt(data, suffix)
         else:
             result = unlock_decrypt(data, suffix)
-        fmt = (sniff_audio(result.data) or result.ext or "").lstrip(".").lower()
+        fmt = (sniff_audio(result.data) or "").lstrip(".").lower()
+        if not fmt:
+            # sniff failed: fall back to what the suffix implies
+            fmt = FORMAT_HINTS.get(suffix, "").lower()
         if not re.fullmatch(r"[a-z0-9]{2,5}", fmt):
             raise ValueError(f"无法识别解密后的音频格式（{fmt!r}）")
         staged = staging.with_suffix("." + fmt)
