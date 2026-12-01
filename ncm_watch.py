@@ -161,8 +161,7 @@ FORMAT_HINTS = {
 }
 DEFAULT = {
     "watch_dir": "",          # legacy: empty = auto-detect common download folders
-    "platforms": {},          # platform key -> {"watch_dir": str, "enabled": bool}
-    "output_dir": "",         # empty = write next to the source file
+    "platforms": {},          # platform key -> {"watch_dir", "output_dir", "enabled"}
     "output_format": "all",   # "all" = keep original; otherwise filter by extension
     "delete_source": False,   # opt-in; the settings window warns before enabling
     "recursive": True,        # watch subfolders too
@@ -195,13 +194,16 @@ def setup_log() -> None:
 
 def load_config(path: Path, quiet: bool = False) -> dict:
     cfg = dict(DEFAULT)
+    legacy_output_dir = ""
     if path.exists():
         try:
             user = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             LOG.warning("配置文件 %s 读取失败，使用默认配置: %s", path, exc)
         else:
-            unknown = set(user) - set(DEFAULT)
+            # `output_dir` used to be global; it now lives on each platform.
+            legacy_output_dir = str(user.get("output_dir", "") or "")
+            unknown = set(user) - set(DEFAULT) - {"output_dir"}
             if unknown:
                 LOG.warning("配置文件里有未知字段（已忽略）: %s", ", ".join(sorted(unknown)))
             cfg.update({k: v for k, v in user.items() if k in DEFAULT})
@@ -213,15 +215,19 @@ def load_config(path: Path, quiet: bool = False) -> dict:
         cfg["output_format"] = "all"
     else:
         cfg["output_format"] = fmt
-    cfg["platforms"] = normalize_platforms(cfg.get("platforms"), cfg.get("watch_dir", ""))
+    cfg["platforms"] = normalize_platforms(
+        cfg.get("platforms"), cfg.get("watch_dir", ""), legacy_output_dir)
     return cfg
 
 
-def normalize_platforms(raw, legacy_watch_dir: str = "") -> dict:
-    """Build the per-platform config, migrating the old single watch_dir.
+def normalize_platforms(raw, legacy_watch_dir: str = "",
+                        legacy_output_dir: str = "") -> dict:
+    """Build the per-platform config, migrating the old single-folder keys.
 
     The legacy `watch_dir` used to hold one folder for everything; it now acts
     as the shared fallback for platforms that have no folder of their own.
+    `output_dir` was global as well and is now copied onto every platform
+    (empty output_dir still means "write next to the source file").
     """
     out: dict[str, dict] = {}
     raw = raw if isinstance(raw, dict) else {}
@@ -229,13 +235,19 @@ def normalize_platforms(raw, legacy_watch_dir: str = "") -> dict:
         key = platform["key"]
         entry = raw.get(key) if isinstance(raw.get(key), dict) else {}
         watch_dir = str(entry.get("watch_dir", "") or "")
+        output_dir = str(entry.get("output_dir", "") or "")
         enabled = entry.get("enabled", True)
-        out[key] = {"watch_dir": watch_dir, "enabled": bool(enabled)}
+        out[key] = {"watch_dir": watch_dir, "output_dir": output_dir,
+                    "enabled": bool(enabled)}
     if legacy_watch_dir:
         # old config: the single folder applied to every platform
         for key, entry in out.items():
             if not entry["watch_dir"]:
                 entry["watch_dir"] = legacy_watch_dir
+    if legacy_output_dir:
+        for entry in out.values():
+            if not entry["output_dir"]:
+                entry["output_dir"] = legacy_output_dir
     return out
 
 
@@ -409,9 +421,8 @@ class Watcher:
 
     def apply_config(self, cfg: dict) -> None:
         self.cfg = cfg
-        self.output_dir = Path(cfg["output_dir"]).expanduser() if cfg["output_dir"] else None
-        # (directory, allowed suffixes) per enabled platform
-        self.platform_dirs: list[tuple[Path, tuple[str, ...]]] = []
+        # (watch dir, allowed suffixes, output dir or None) per enabled platform
+        self.platform_dirs: list[tuple[Path, tuple[str, ...], Path | None]] = []
         for platform in PLATFORMS:
             entry = cfg.get("platforms", {}).get(platform["key"], {})
             if not entry.get("enabled", True):
@@ -419,13 +430,21 @@ class Watcher:
             raw = str(entry.get("watch_dir", "") or "")
             if not raw:
                 continue
-            self.platform_dirs.append(
-                (Path(raw).expanduser(), tuple(platform["suffixes"])))
+            out = str(entry.get("output_dir", "") or "")
+            self.platform_dirs.append((
+                Path(raw).expanduser(),
+                tuple(platform["suffixes"]),
+                Path(out).expanduser() if out else None,
+            ))
         # legacy single-folder mode: watch it for every known suffix
         legacy = str(cfg.get("watch_dir", "") or "")
         if legacy and not self.platform_dirs:
-            self.platform_dirs = [
-                (Path(legacy).expanduser(), ALL_ENCRYPTED_SUFFIXES)]
+            legacy_out = str(cfg.get("output_dir", "") or "")
+            self.platform_dirs = [(
+                Path(legacy).expanduser(),
+                ALL_ENCRYPTED_SUFFIXES,
+                Path(legacy_out).expanduser() if legacy_out else None,
+            )]
         self.watch_dir = (self.platform_dirs[0][0] if self.platform_dirs
                           else Path(legacy).expanduser())
 
@@ -442,9 +461,9 @@ class Watcher:
         return True
 
     def iter_ncm(self):
-        """Yield every supported encrypted audio file, per platform folder."""
+        """Yield (file, output dir or None) for every supported encrypted file."""
         seen: set[Path] = set()
-        for directory, suffixes in self.platform_dirs:
+        for directory, suffixes, out_dir in self.platform_dirs:
             if not directory.is_dir():
                 continue
             candidates = (directory.rglob("*") if self.cfg["recursive"]
@@ -457,13 +476,13 @@ class Watcher:
                 if path in seen:
                     continue
                 seen.add(path)
-                yield path
+                yield path, out_dir
 
     def scan_once(self) -> None:
-        for path in self.iter_ncm():
-            self._check(path)
+        for path, out_dir in self.iter_ncm():
+            self._check(path, out_dir)
 
-    def _check(self, path: Path) -> None:
+    def _check(self, path: Path, out_dir: Path | None = None) -> None:
         try:
             st = path.stat()
         except OSError:
@@ -490,7 +509,7 @@ class Watcher:
 
         self.pending.pop(path, None)
         self.done.add(key)
-        self._convert(path)
+        self._convert(path, out_dir)
 
     def _decrypt_to(self, path: Path, staging: Path) -> str:
         """Decrypt `path` into `staging` (without suffix); return the real format.
@@ -531,9 +550,9 @@ class Watcher:
         staged.write_bytes(result.data)
         return fmt
 
-    def _convert(self, path: Path) -> None:
+    def _convert(self, path: Path, output_dir: Path | None = None) -> None:
         # staging must exist before we know the format, so use a neutral path
-        stage_root = (self.output_dir or path.parent) / "_ncmwatch_staging"
+        stage_root = (output_dir or path.parent) / "_ncmwatch_staging"
         stage_root.parent.mkdir(parents=True, exist_ok=True)
         try:
             fmt = self._decrypt_to(path, stage_root)
@@ -559,7 +578,7 @@ class Watcher:
                 # e.g. m4a source: libsndfile cannot decode it, keep original
                 LOG.info("%s 是 %s，无法转成 %s，按原格式输出", path.name, fmt, wanted)
 
-        out_dir = self.output_dir or path.parent
+        out_dir = output_dir or path.parent
         try:
             out_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
@@ -674,7 +693,7 @@ def main() -> int:
     parser.add_argument("--once", action="store_true", help="只扫描一次后退出（补扫存量 / 测试）")
     parser.add_argument("--foreground", action="store_true", help="前台单进程运行（调试用）")
     parser.add_argument("--watch-dir", help="覆盖配置里的监控目录")
-    parser.add_argument("--output-dir", help="覆盖配置里的输出目录")
+    parser.add_argument("--output-dir", help="覆盖所有平台的输出目录")
     parser.add_argument("--delete-source", action="store_true", help="覆盖配置：成功后删除 .ncm")
     parser.add_argument("--autostart-launch", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
@@ -711,7 +730,10 @@ def main() -> int:
         cfg["watch_dir"] = args.watch_dir
         cfg["platforms"] = normalize_platforms(cfg.get("platforms"), args.watch_dir)
     if args.output_dir:
+        # CLI override applies to every platform as well
         cfg["output_dir"] = args.output_dir
+        for entry in cfg["platforms"].values():
+            entry["output_dir"] = args.output_dir
     if args.delete_source:
         cfg["delete_source"] = True
 
@@ -737,10 +759,10 @@ def main() -> int:
         LOG.warning("net_timeout 配置无效，使用默认 5 秒")
         socket.setdefaulttimeout(5)
 
-    folders = "、".join(str(d) for d, _ in watcher.platform_dirs)
-    LOG.info("开始监控 %s（输出: %s，格式: %s，间隔 %ss）",
-             folders, watcher.output_dir or "与源文件同目录",
-             cfg["output_format"], cfg["poll_interval"])
+    folders = "、".join(
+        f"{d}（输出: {o if o else '同目录'}）" for d, _suffixes, o in watcher.platform_dirs)
+    LOG.info("开始监控 %s（格式: %s，间隔 %ss）",
+             folders, cfg["output_format"], cfg["poll_interval"])
 
     if args.once:
         # Existing files are already fully written; no need to wait for stability.

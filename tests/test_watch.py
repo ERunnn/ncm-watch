@@ -429,11 +429,69 @@ class WatcherTest(unittest.TestCase):
                 "qq": {"watch_dir": str(qq_dir), "enabled": True},
             }
             watcher = ncm_watch.Watcher(cfg)
-            found = {p.name for p in watcher.iter_ncm()}
+            found = {p.name for p, _out in watcher.iter_ncm()}
             self.assertIn("a.ncm", found)
             self.assertIn("b.qmc0", found)
             # a QQ file in the Netease folder must not be picked up there
             self.assertNotIn("c.txt", found)
+
+    def test_platform_output_dirs_are_separate(self):
+        """Each platform scans into its own output folder."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            netease_dir = root / "netease"
+            qq_dir = root / "qq"
+            netease_out = root / "netease-out"
+            qq_out = root / "qq-out"
+            for folder in (netease_dir, qq_dir, netease_out, qq_out):
+                folder.mkdir()
+            build_sample(netease_dir / "a.ncm")
+            (qq_dir / "b.qmc0").write_bytes(b"not really encrypted")
+
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg["platforms"] = {
+                "netease": {"watch_dir": str(netease_dir),
+                            "output_dir": str(netease_out), "enabled": True},
+                "qq": {"watch_dir": str(qq_dir),
+                       "output_dir": str(qq_out), "enabled": True},
+            }
+            watcher = ncm_watch.Watcher(cfg)
+            found = {p.name: out for p, out in watcher.iter_ncm()}
+            self.assertEqual(found, {"a.ncm": netease_out, "b.qmc0": qq_out})
+
+    def test_empty_output_dir_writes_next_to_source(self):
+        """Leaving 输出文件夹 empty dumps the audio into the watched folder."""
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            build_sample(src / "song.ncm")
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg["platforms"] = {
+                "netease": {"watch_dir": str(src), "output_dir": "", "enabled": True},
+            }
+            cfg["stable_checks"] = 1
+            watcher = ncm_watch.Watcher(cfg)
+            watcher.scan_once()
+            self.assertEqual(len(list(src.glob("song.mp3"))), 1)
+
+    def test_output_dir_receives_converted_file(self):
+        """A platform output folder holds the audio instead of the source folder."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "watch"
+            out = root / "out"
+            src.mkdir()
+            out.mkdir()
+            build_sample(src / "song.ncm")
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg["platforms"] = {
+                "netease": {"watch_dir": str(src), "output_dir": str(out),
+                            "enabled": True},
+            }
+            cfg["stable_checks"] = 1
+            watcher = ncm_watch.Watcher(cfg)
+            watcher.scan_once()
+            self.assertEqual([p.name for p in out.glob("*.mp3")], ["song.mp3"])
+            self.assertEqual(list(src.glob("*.mp3")), [])
 
     def test_qq_music_sample(self):
         """QQ Music QMC vector must decrypt through the watcher."""
@@ -564,6 +622,21 @@ class WatcherTest(unittest.TestCase):
             watcher = ncm_watch.Watcher(cfg)
             self.assertEqual(len(list(watcher.iter_ncm())), 1)
 
+    def test_legacy_global_output_dir_migrates(self):
+        """A global output_dir from older configs lands on every platform."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            out = root / "out"
+            out.mkdir()
+            path = root / "config.json"
+            path.write_text(json.dumps({"output_dir": str(out),
+                                        "platforms": {"netease": {"watch_dir": "D:/a"}}}),
+                            encoding="utf-8")
+            cfg = ncm_watch.load_config(path)
+            self.assertNotIn("output_dir", cfg)
+            for info in cfg["platforms"].values():
+                self.assertEqual(info["output_dir"], str(out))
+
     def test_scan_finds_all_supported_suffixes(self):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td)
@@ -572,7 +645,7 @@ class WatcherTest(unittest.TestCase):
             cfg = dict(ncm_watch.DEFAULT)
             cfg.update(watch_dir=str(src), stable_checks=1)
             watcher = ncm_watch.Watcher(cfg)
-            found = {p.suffix.lower() for p in watcher.iter_ncm()}
+            found = {p.suffix.lower() for p, _out in watcher.iter_ncm()}
             self.assertTrue({".ncm", ".qmc0", ".kgm", ".kwm", ".mflac", ".mgg", ".vpr"} <= found)
 
     def test_cli_once_mode_converts_immediately(self):

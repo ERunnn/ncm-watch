@@ -1,6 +1,13 @@
 {
   "watch_dir": "",
-  "output_dir": "",
+  "platforms": {
+    "netease": {"watch_dir": "", "output_dir": "", "enabled": true},
+    "qq": {"watch_dir": "", "output_dir": "", "enabled": true},
+    "kugou": {"watch_dir": "", "output_dir": "", "enabled": true},
+    "kuwo": {"watch_dir": "", "output_dir": "", "enabled": true},
+    "ximalaya": {"watch_dir": "", "output_dir": "", "enabled": true},
+    "migu": {"watch_dir": "", "output_dir": "", "enabled": true}
+  },
   "output_format": "all",
   "delete_source": false,
   "recursive": true,

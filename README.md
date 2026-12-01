@@ -69,7 +69,9 @@
 
 **保活** 守护进程 + 工作进程（挂了 5 秒内拉起）· Windows 互斥锁（禁止双开）· 配置热重载 · 开机自启（HKCU Run，带静默标志）
 
-**设置** tkinter 窗口按平台分区：六个平台各一个标签页，各自设置下载目录、启用开关，可一键自动识别；输出格式等全局项在「通用设置」标签页
+**设置** tkinter 窗口左侧选平台、右侧改这一个平台：下载目录、输出目录、启用开关，目录都可一键自动识别 + 浏览；「通用设置」里放输出格式与后台行为
+
+**输出位置** 每个平台各有一个输出目录，留空就输出到该平台的监控目录（和源文件放一起）；指定别的目录时同名 `.lrc` 会自动复制过去
 
 ### 效果
 
@@ -97,11 +99,13 @@
 
 ### 界面
 
-设置窗口只有一个页面，输出格式可选「默认格式」或统一转成 MP3 / FLAC / WAV / OGG：
+左边是平台列表（每个平台后面直接显示「已配置 / 未设置 / 已停用」），右边是这个平台的下载目录、输出目录和启用开关；输出格式和后台行为在左下角「通用设置」里：
 
 ![settings](docs/ui-settings.png)
 
-![format menu](docs/ui-format-menu.png)
+![general settings](docs/ui-general.png)
+
+![output format menu](docs/ui-format-menu.png)
 
 后台日志（每首都有记录，跳过/失败原因也写在这里）：
 
@@ -192,8 +196,10 @@ py -3.12 -m PyInstaller --onefile --noconsole --name ncm-watch ^
 
 | 字段 | 默认值 | 含义 |
 | --- | --- | --- |
-| `watch_dir` | `""` | 监控目录；留空则自动探测（优先 `C:\CloudMusic\VipSongsDownload`） |
-| `output_dir` | `""` | 输出目录；留空则输出到 `.ncm` 所在目录。设成其他目录时同名 `.lrc` 会一起复制 |
+| `platforms` | `{}` | 每个平台一份配置，键为 `netease` / `qq` / `kugou` / `kuwo` / `ximalaya` / `migu` |
+| `platforms.*.watch_dir` | `""` | 该平台的下载目录；留空则该平台不监控 |
+| `platforms.*.output_dir` | `""` | 该平台的输出目录；留空输出到该平台的监控目录。设成其他目录时同名 `.lrc` 会一起复制 |
+| `platforms.*.enabled` | `true` | 该平台是否启用 |
 | `output_format` | `"all"` | `all` 保留原格式；`mp3` / `flac` / `wav` / `ogg` 统一转码（真重编码，带标签封面） |
 | `delete_source` | `false` | 转换成功后删除 `.ncm`（确认输出非空才删；设置窗开启时会弹确认） |
 | `recursive` | `true` | 是否监控子文件夹 |
@@ -201,3 +207,5 @@ py -3.12 -m PyInstaller --onefile --noconsole --name ncm-watch ^
 | `stable_checks` | `2` | 大小与 mtime 连续 N 次不变才转换 |
 | `net_timeout` | `5` | 内网无封面时联网补抓的超时（秒） |
 | `autostart` | `true` | 打包版守护启动时自动注册/刷新登录自启 |
+
+> 旧版配置里的全局 `watch_dir` / `output_dir` 会自动迁移到所有平台，不用手动改。
