@@ -407,6 +407,54 @@ class WatcherTest(unittest.TestCase):
             else:
                 os.environ["KGM_V4_SLOT_KEYS"] = old
 
+    def test_platform_scopes_are_separate(self):
+        """Each platform watches only its own folder and only its own suffixes."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            netease_dir = root / "netease"
+            other_dir = root / "other"
+            netease_dir.mkdir()
+            other_dir.mkdir()
+            build_sample(netease_dir / "a.ncm")
+            (other_dir / "b.ncm").write_bytes(b"not really encrypted")
+            (netease_dir / "c.txt").write_bytes(b"ignore me")
+
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg["platforms"] = {
+                "netease": {"watch_dir": str(netease_dir), "enabled": True},
+            }
+            watcher = ncm_watch.Watcher(cfg)
+            found = {p.name for p in watcher.iter_ncm()}
+            self.assertIn("a.ncm", found)
+            self.assertNotIn("b.ncm", found)
+            self.assertNotIn("c.txt", found)
+
+    def test_disabled_platform_is_skipped(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            d = root / "off"
+            d.mkdir()
+            build_sample(d / "x.ncm")
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg["platforms"] = {
+                "netease": {"watch_dir": str(d), "enabled": False},
+            }
+            watcher = ncm_watch.Watcher(cfg)
+            self.assertEqual(list(watcher.iter_ncm()), [])
+
+    def test_legacy_config_is_migrated(self):
+        """An old config with a single watch_dir keeps working."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            d = root / "legacy"
+            d.mkdir()
+            build_sample(d / "song.ncm")
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg["watch_dir"] = str(d)
+            cfg["platforms"] = ncm_watch.normalize_platforms({}, str(d))
+            watcher = ncm_watch.Watcher(cfg)
+            self.assertEqual(len(list(watcher.iter_ncm())), 1)
+
     def test_scan_finds_all_supported_suffixes(self):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td)

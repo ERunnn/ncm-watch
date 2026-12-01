@@ -228,7 +228,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     from tkinter import filedialog, messagebox, ttk
 
     root = tk.Tk()
-    root.title("")  # logo only: the title bar text is intentionally empty
+    root.title("")  # logo only: the title-bar text is intentionally empty
     root.configure(bg=BG)
     root.resizable(False, False)
     icon = _load_icon32()
@@ -278,18 +278,24 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     style.map("Link.TButton",
               background=[("active", CARD), ("pressed", CARD)],
               foreground=[("active", ACCENT_HOVER)])
+    style.configure("TNotebook", background=BG, borderwidth=0, tabmargins=(0, 0, 0, 0))
+    style.configure("TNotebook.Tab", background="#EDEFF2", foreground=MUTED,
+                    padding=(14, 7), borderwidth=0)
+    style.map("TNotebook.Tab",
+              background=[("selected", CARD), ("active", "#E2E5EA")],
+              foreground=[("selected", TEXT), ("active", TEXT)])
+    style.configure("TNotebook.Tab", font=("Microsoft YaHei UI", 9))
 
     saved = {"ok": False}
 
-    def guess_watch() -> str:
+    def guess_for(platform_key: str) -> str:
         try:
             from ncm_watch import guess_watch_dir
-            found = guess_watch_dir()
+            found = guess_watch_dir(platform_key)
             return str(found) if found else ""
         except Exception:
             return ""
 
-    watch = tk.StringVar(value=cfg.get("watch_dir") or guess_watch())
     output = tk.StringVar(value=cfg.get("output_dir") or "")
     fmt = tk.StringVar(value=cfg.get("output_format", "all"))
     delete = tk.BooleanVar(value=bool(cfg.get("delete_source", False)))
@@ -302,48 +308,128 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
         if picked:
             var.set(picked)
 
-    # ---- path card ---------------------------------------------------------
-    card1 = ttk.Frame(root, style="Card.TFrame", padding=(20, 10, 20, 10))
-    card1.pack(fill="x", padx=16, pady=(6, 0))
-    card1.columnconfigure(1, weight=1)
-    ttk.Label(card1, text="目录", style="Title.TLabel").grid(row=0, column=0, columnspan=3, sticky="w")
+    # ---- platform tabs -----------------------------------------------------
+    try:
+        from ncm_watch import PLATFORMS, normalize_platforms
+    except Exception:
+        PLATFORMS = []
+        normalize_platforms = None
 
-    ttk.Label(card1, text="监控目录", style="Card.TLabel").grid(row=1, column=0, sticky="w", pady=(10, 0))
+    saved_platforms = normalize_platforms(cfg.get("platforms"), cfg.get("watch_dir", "")) \
+        if normalize_platforms else {}
+    platform_vars: dict[str, tuple[tk.StringVar, tk.BooleanVar]] = {}
 
-    ttk.Entry(card1, textvariable=watch, style="Card.TEntry", width=38).grid(
-        row=1, column=1, sticky="ew", padx=(14, 8), pady=(10, 0))
-    ttk.Button(card1, text="浏览…", style="Browse.TButton", width=6,
-               command=lambda: browse(watch, "选择音乐平台的下载目录")).grid(row=1, column=2, pady=(10, 0))
-    ttk.Label(card1, text="支持网易云 / QQ 音乐 / 酷狗 / 酷我等；留空自动探测", style="Hint.TLabel").grid(
-        row=2, column=1, columnspan=2, sticky="w", padx=(14, 0), pady=(2, 0))
+    def _autodetect(var: tk.StringVar, key: str, name: str) -> None:
+        found = guess_for(key)
+        if found:
+            var.set(found)
+        else:
+            from ncm_watch import PLATFORM_BY_KEY
+            rel = "、".join(PLATFORM_BY_KEY[key]["candidates"][:3])
+            messagebox.showinfo(name, f"没有自动找到{name}的下载目录。\n\n"
+                                      f"已尝试：\n{rel}\n\n请用「浏览…」手动选择。")
 
-    ttk.Label(card1, text="输出目录", style="Card.TLabel").grid(row=3, column=0, sticky="w", pady=(12, 0))
-    ttk.Entry(card1, textvariable=output, style="Card.TEntry", width=38).grid(
-        row=3, column=1, sticky="ew", padx=(14, 8), pady=(12, 0))
-    ttk.Button(card1, text="浏览…", style="Browse.TButton", width=6,
-               command=lambda: browse(output, "选择输出目录")).grid(row=3, column=2, pady=(12, 0))
-    ttk.Label(card1, text="留空则输出到 .ncm 所在目录", style="Hint.TLabel").grid(
-        row=4, column=1, columnspan=2, sticky="w", padx=(14, 0), pady=(2, 0))
+    def _dir_state(var: tk.StringVar, label: ttk.Label, name: str) -> None:
+        raw = var.get().strip()
+        if not raw:
+            label.config(text="未设置 — 该平台不会被监控")
+            return
+        path = Path(raw)
+        if not path.is_dir():
+            label.config(text="目录不存在")
+            return
+        try:
+            count = sum(1 for _ in path.iterdir())
+        except OSError:
+            count = 0
+        label.config(text=f"目录存在（{count} 个条目）")
 
-    # ---- format card -------------------------------------------------------
-    card2 = ttk.Frame(root, style="Card.TFrame", padding=(20, 12))
-    card2.pack(fill="x", padx=16, pady=(10, 0))
-    card2.columnconfigure(0, weight=1)
-    ttk.Label(card2, text="输出格式", style="Title.TLabel").grid(row=0, column=0, sticky="w")
+    notebook = ttk.Notebook(root)
+    notebook.pack(fill="both", expand=True, padx=16, pady=(10, 0))
+
+    for platform in PLATFORMS:
+        key = platform["key"]
+        name = platform["name"]
+        suffixes = platform["suffixes"]
+        entry = saved_platforms.get(key, {"watch_dir": "", "enabled": True})
+        tab = ttk.Frame(notebook, style="Card.TFrame", padding=(18, 14))
+        notebook.add(tab, text=name)
+
+        tab.columnconfigure(1, weight=1)
+
+        pdir = tk.StringVar(value=entry.get("watch_dir", ""))
+        penabled = tk.BooleanVar(value=bool(entry.get("enabled", True)))
+        platform_vars[key] = (pdir, penabled)
+
+        head = ttk.Frame(tab, style="Card.TFrame")
+        head.grid(row=0, column=0, columnspan=3, sticky="w")
+        ttk.Label(head, text=name, style="Title.TLabel").pack(side="left")
+        ttk.Label(head, text=f"  {len(suffixes)} 种加密格式",
+                  style="Hint.TLabel").pack(side="left")
+
+        ttk.Label(tab, text="下载目录", style="Card.TLabel").grid(
+            row=1, column=0, sticky="w", pady=(14, 0))
+        ttk.Entry(tab, textvariable=pdir, style="Card.TEntry", width=34).grid(
+            row=1, column=1, sticky="ew", padx=(14, 8), pady=(14, 0))
+        ttk.Button(tab, text="浏览…", style="Browse.TButton", width=6,
+                   command=lambda v=pdir, n=name: browse(v, f"选择{n}下载目录")).grid(
+            row=1, column=2, pady=(14, 0))
+        ttk.Button(tab, text="自动识别", style="Browse.TButton", width=8,
+                   command=lambda v=pdir, k=key, n=name: _autodetect(v, k, n)).grid(
+            row=1, column=3, padx=(6, 0), pady=(14, 0))
+
+        suffix_text = " ".join(suffixes[:8])
+        if len(suffixes) > 8:
+            suffix_text += " …"
+        ttk.Label(tab, text=f"支持 {suffix_text}", style="Hint.TLabel").grid(
+            row=2, column=1, columnspan=3, sticky="w", padx=(14, 0), pady=(3, 0))
+
+        state = ttk.Label(tab, text="", style="Hint.TLabel")
+        state.grid(row=3, column=1, columnspan=3, sticky="w", padx=(14, 0), pady=(2, 0))
+        pdir.trace_add("write", lambda *_a, v=pdir, s=state, n=name: _dir_state(v, s, n))
+        _dir_state(pdir, state, name)
+
+        # enable switch on its own row
+        row = tk.Frame(tab, bg=CARD)
+        row.grid(row=4, column=0, columnspan=4, sticky="w", pady=(14, 0))
+        tk.Checkbutton(row, variable=penabled, bg=CARD, activebackground=CARD,
+                       highlightthickness=0, relief="flat", bd=0,
+                       cursor="hand2").pack(side="left")
+        tk.Label(row, text="监控这个平台", bg=CARD, fg=TEXT, font=FONT).pack(
+            side="left", padx=(6, 0))
+
+    # ---- general tab -------------------------------------------------------
+    general = ttk.Frame(notebook, style="Card.TFrame", padding=(18, 14))
+    notebook.add(general, text="通用设置")
+    general.columnconfigure(1, weight=1)
+
+    ttk.Label(general, text="输出目录", style="Card.TLabel").grid(
+        row=0, column=0, sticky="w", pady=(4, 0))
+    ttk.Entry(general, textvariable=output, style="Card.TEntry", width=34).grid(
+        row=0, column=1, sticky="ew", padx=(14, 8), pady=(4, 0))
+    ttk.Button(general, text="浏览…", style="Browse.TButton", width=6,
+               command=lambda: browse(output, "选择输出目录")).grid(
+        row=0, column=2, pady=(4, 0))
+    ttk.Label(general, text="留空则输出到源文件所在目录", style="Hint.TLabel").grid(
+        row=1, column=1, columnspan=2, sticky="w", padx=(14, 0), pady=(2, 0))
+
+    ttk.Label(general, text="输出格式", style="Card.TLabel").grid(
+        row=2, column=0, sticky="w", pady=(14, 0))
     label_to_key = {label: key for key, label in FORMATS}
     key_to_label = {key: label for key, label in FORMATS}
-    combo = ttk.Combobox(card2, style="Card.TCombobox",
+    combo = ttk.Combobox(general, style="Card.TCombobox",
                          values=[label for _, label in FORMATS], state="readonly")
     combo.set(key_to_label.get(fmt.get(), FORMATS[0][1]))
-    combo.grid(row=1, column=0, sticky="ew", pady=(10, 0))
-    ttk.Label(card2, text="转换会重编码：无损转 MP3 有音质损失，标签与封面自动保留", style="Hint.TLabel").grid(
-        row=2, column=0, sticky="w", pady=(2, 0))
+    combo.grid(row=2, column=1, sticky="ew", pady=(14, 0))
+    ttk.Label(general, text="转换会重编码：无损转 MP3 有音质损失，标签与封面自动保留",
+              style="Hint.TLabel").grid(
+        row=3, column=1, columnspan=2, sticky="w", padx=(14, 0), pady=(2, 0))
 
     # ---- switches card -----------------------------------------------------
     # Indicator and label are separate widgets on purpose: clicking the text
     # must NOT toggle the checkbox, only the box itself (mis-touch protection).
-    card3 = tk.Frame(root, bg=CARD, padx=20, pady=10)
-    card3.pack(fill="x", padx=16, pady=(10, 0))
+    card3 = tk.Frame(general, bg=CARD)
+    card3.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(18, 0))
     label_kw = dict(bg=CARD, fg=TEXT, font=FONT)
 
     def switch_row(text: str, var, command=None) -> None:
@@ -356,7 +442,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
         tk.Label(row, text=text, **label_kw).pack(side="left", padx=(6, 0))
 
     switch_row("递归监控子文件夹", recursive)
-    switch_row("转换成功后删除 .ncm", delete, command=lambda: confirm_delete_ncm(delete, root))
+    switch_row("转换成功后删除源文件", delete, command=lambda: confirm_delete_ncm(delete, root))
     switch_row("开机自动在后台运行", autostart)
 
     # ---- footer ------------------------------------------------------------
@@ -373,8 +459,15 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
 
     def save() -> None:
         selected = combo.get()
+        platforms = {}
+        for key, (pdir, penabled) in platform_vars.items():
+            platforms[key] = {
+                "watch_dir": pdir.get().strip(),
+                "enabled": bool(penabled.get()),
+            }
         new_cfg = {
-            "watch_dir": watch.get().strip(),
+            "watch_dir": "",
+            "platforms": platforms,
             "output_dir": output.get().strip(),
             "output_format": label_to_key.get(selected, "all"),
             "delete_source": bool(delete.get()),

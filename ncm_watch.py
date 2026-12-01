@@ -62,9 +62,29 @@ ENCRYPTED_SUFFIXES = tuple(sorted(
 ALL_ENCRYPTED_SUFFIXES = ENCRYPTED_SUFFIXES + (".ncm",)
 
 OUTPUT_FORMATS = ("all", "mp3", "flac", "wav", "ogg", "m4a")
+
+# ---------------------------------------------------------------------------
+# Supported platforms. Each one owns a set of encrypted suffixes and a list of
+# candidate download folders (auto-detect tries them in order).
+# ---------------------------------------------------------------------------
+PLATFORMS: list[dict] = [
+    {
+        "key": "netease",
+        "name": "网易云音乐",
+        "suffixes": (".ncm",),
+        "candidates": [
+            "CloudMusic/VipSongsDownload",
+            "AppData/Local/Netease/CloudMusic/CloudMusic/song",
+            "Music/网易云音乐",
+            "Music/Netease Cloud Music",
+        ],
+    },
+]
+PLATFORM_BY_KEY = {p["key"]: p for p in PLATFORMS}
 DEFAULT = {
-    "watch_dir": "",          # empty = auto-detect common Netease download folders
-    "output_dir": "",         # empty = write next to the .ncm file
+    "watch_dir": "",          # legacy: empty = auto-detect common download folders
+    "platforms": {},          # platform key -> {"watch_dir": str, "enabled": bool}
+    "output_dir": "",         # empty = write next to the source file
     "output_format": "all",   # "all" = keep original; otherwise filter by extension
     "delete_source": False,   # opt-in; the settings window warns before enabling
     "recursive": True,        # watch subfolders too
@@ -115,7 +135,30 @@ def load_config(path: Path, quiet: bool = False) -> dict:
         cfg["output_format"] = "all"
     else:
         cfg["output_format"] = fmt
+    cfg["platforms"] = normalize_platforms(cfg.get("platforms"), cfg.get("watch_dir", ""))
     return cfg
+
+
+def normalize_platforms(raw, legacy_watch_dir: str = "") -> dict:
+    """Build the per-platform config, migrating the old single watch_dir.
+
+    The legacy `watch_dir` used to hold one folder for everything; it now acts
+    as the shared fallback for platforms that have no folder of their own.
+    """
+    out: dict[str, dict] = {}
+    raw = raw if isinstance(raw, dict) else {}
+    for platform in PLATFORMS:
+        key = platform["key"]
+        entry = raw.get(key) if isinstance(raw.get(key), dict) else {}
+        watch_dir = str(entry.get("watch_dir", "") or "")
+        enabled = entry.get("enabled", True)
+        out[key] = {"watch_dir": watch_dir, "enabled": bool(enabled)}
+    if legacy_watch_dir:
+        # old config: the single folder applied to every platform
+        for key, entry in out.items():
+            if not entry["watch_dir"]:
+                entry["watch_dir"] = legacy_watch_dir
+    return out
 
 
 def set_autostart(enabled: bool) -> None:
@@ -152,19 +195,35 @@ def setup_autostart() -> None:
     set_autostart(True)
 
 
-def guess_watch_dir() -> Path | None:
-    """Best-effort detection of common Netease Cloud Music download folders."""
+def guess_watch_dir(platform_key: str | None = None) -> Path | None:
+    """Best-effort detection of download folders.
+
+    With a platform key only that platform's candidates are tried; without one
+    every known candidate is tried (in platform order).
+    """
     home = Path.home()
     local = Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local"))
-    candidates = [
-        Path("C:/CloudMusic/VipSongsDownload"),   # stock install dir, VIP song (.ncm) downloads
-        local / "Netease" / "CloudMusic" / "CloudMusic" / "song",
-        home / "Music" / "网易云音乐",
-        home / "Music" / "Netease Cloud Music",
-    ]
-    for candidate in candidates:
-        if candidate.is_dir():
-            return candidate
+    roaming = Path(os.environ.get("APPDATA", home / "AppData" / "Roaming"))
+    drives = [Path("C:/")]
+
+    def resolve(rel: str) -> list[Path]:
+        out = []
+        rel = rel.replace("/", os.sep)
+        for base in (local, roaming, home, Path("C:/")):
+            out.append(base / rel)
+        return out
+
+    platforms = ([PLATFORM_BY_KEY[platform_key]] if platform_key in PLATFORM_BY_KEY
+                  else PLATFORMS)
+    for platform in platforms:
+        for rel in platform["candidates"]:
+            for candidate in resolve(rel):
+                if candidate.is_dir():
+                    return candidate
+    # last resort: the stock install dir of the old Netease client
+    stock = Path("C:/CloudMusic/VipSongsDownload")
+    if stock.is_dir():
+        return stock
     return None
 
 
@@ -272,8 +331,25 @@ class Watcher:
 
     def apply_config(self, cfg: dict) -> None:
         self.cfg = cfg
-        self.watch_dir = Path(cfg["watch_dir"]).expanduser()
         self.output_dir = Path(cfg["output_dir"]).expanduser() if cfg["output_dir"] else None
+        # (directory, allowed suffixes) per enabled platform
+        self.platform_dirs: list[tuple[Path, tuple[str, ...]]] = []
+        for platform in PLATFORMS:
+            entry = cfg.get("platforms", {}).get(platform["key"], {})
+            if not entry.get("enabled", True):
+                continue
+            raw = str(entry.get("watch_dir", "") or "")
+            if not raw:
+                continue
+            self.platform_dirs.append(
+                (Path(raw).expanduser(), tuple(platform["suffixes"])))
+        # legacy single-folder mode: watch it for every known suffix
+        legacy = str(cfg.get("watch_dir", "") or "")
+        if legacy and not self.platform_dirs:
+            self.platform_dirs = [
+                (Path(legacy).expanduser(), ALL_ENCRYPTED_SUFFIXES)]
+        self.watch_dir = (self.platform_dirs[0][0] if self.platform_dirs
+                          else Path(legacy).expanduser())
 
     def reload_if_changed(self) -> bool:
         """Pick up settings written by a second double-click, without a restart."""
@@ -288,20 +364,22 @@ class Watcher:
         return True
 
     def iter_ncm(self):
-        """Yield every supported encrypted audio file (ncm + music-unlock formats)."""
-        if not self.watch_dir.is_dir():
-            return
+        """Yield every supported encrypted audio file, per platform folder."""
         seen: set[Path] = set()
-        candidates = self.watch_dir.rglob("*") if self.cfg["recursive"] else self.watch_dir.iterdir()
-        for path in candidates:
-            if not path.is_file() or path.name.startswith("."):
+        for directory, suffixes in self.platform_dirs:
+            if not directory.is_dir():
                 continue
-            if path.suffix.lower() not in ALL_ENCRYPTED_SUFFIXES:
-                continue
-            if path in seen:
-                continue
-            seen.add(path)
-            yield path
+            candidates = (directory.rglob("*") if self.cfg["recursive"]
+                          else directory.iterdir())
+            for path in candidates:
+                if not path.is_file() or path.name.startswith("."):
+                    continue
+                if path.suffix.lower() not in suffixes:
+                    continue
+                if path in seen:
+                    continue
+                seen.add(path)
+                yield path
 
     def scan_once(self) -> None:
         for path in self.iter_ncm():
@@ -548,24 +626,27 @@ def main() -> int:
 
     cfg = load_config(Path(args.config))
     if args.watch_dir:
+        # CLI override applies to every platform (legacy behaviour)
         cfg["watch_dir"] = args.watch_dir
+        cfg["platforms"] = normalize_platforms(cfg.get("platforms"), args.watch_dir)
     if args.output_dir:
         cfg["output_dir"] = args.output_dir
     if args.delete_source:
         cfg["delete_source"] = True
 
-    if not cfg["watch_dir"]:
+    if not any(entry["watch_dir"] for entry in cfg["platforms"].values()):
         detected = guess_watch_dir()
         if detected:
-            cfg["watch_dir"] = str(detected)
             LOG.info("自动探测到下载目录: %s", detected)
+            for entry in cfg["platforms"].values():
+                entry["watch_dir"] = str(detected)
         else:
-            LOG.error("未找到网易云下载目录，请在设置窗口里填写 watch_dir")
+            LOG.error("未找到任何音乐平台的下载目录，请在设置窗口里填写")
             return 2
 
     watcher = Watcher(cfg, config_path=None if (args.watch_dir or args.output_dir) else Path(args.config))
-    if not watcher.watch_dir.is_dir():
-        LOG.error("监控目录不存在: %s", watcher.watch_dir)
+    if not watcher.platform_dirs:
+        LOG.error("没有可用的监控目录，请在设置窗口里填写")
         return 2
 
     # ncmdump-py fetches a missing album cover without its own timeout.
@@ -575,8 +656,9 @@ def main() -> int:
         LOG.warning("net_timeout 配置无效，使用默认 5 秒")
         socket.setdefaulttimeout(5)
 
+    folders = "、".join(str(d) for d, _ in watcher.platform_dirs)
     LOG.info("开始监控 %s（输出: %s，格式: %s，间隔 %ss）",
-             watcher.watch_dir, watcher.output_dir or "与源文件同目录",
+             folders, watcher.output_dir or "与源文件同目录",
              cfg["output_format"], cfg["poll_interval"])
 
     if args.once:
