@@ -109,6 +109,18 @@ PLATFORMS: list[dict] = [
             "Program Files (x86)/KuGou",
         ],
     },
+    {
+        "key": "kuwo",
+        "name": "酷我音乐",
+        "suffixes": (".kwm",),
+        "candidates": [
+            "Music/Kuwo",
+            "Music/KuWo",
+            "AppData/Roaming/Kuwo",
+            "AppData/Local/Kuwo",
+            "Program Files/Kuwo",
+        ],
+    },
 ]
 PLATFORM_BY_KEY = {p["key"]: p for p in PLATFORMS}
 
