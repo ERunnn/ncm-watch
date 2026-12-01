@@ -521,6 +521,23 @@ class WatcherTest(unittest.TestCase):
             from music_unlock.formats import extra
             extra.reload_overrides()
 
+    def test_migu_platform_scope(self):
+        """Migu mg3d files decrypt keyless through the watcher."""
+        samples = ROOT / "samples"
+        if not (samples / "test.mg3d").is_file():
+            self.skipTest("samples/ not present")
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td)
+            (src / "song.mg3d").write_bytes((samples / "test.mg3d").read_bytes())
+            cfg = dict(ncm_watch.DEFAULT)
+            cfg["platforms"] = {"migu": {"watch_dir": str(src), "enabled": True}}
+            cfg["stable_checks"] = 1
+            watcher = ncm_watch.Watcher(cfg)
+            watcher.scan_once()
+            produced = [p for p in src.glob("song.*") if p.suffix != ".mg3d"]
+            self.assertEqual(len(produced), 1, produced)
+            self.assertEqual(produced[0].read_bytes()[:4], b"OggS")
+
     def test_disabled_platform_is_skipped(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
