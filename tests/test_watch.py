@@ -487,6 +487,40 @@ class WatcherTest(unittest.TestCase):
             produced = [p for p in src.glob("song.*") if p.suffix != ".kwm"]
             self.assertEqual(len(produced), 1, produced)
 
+    def test_ximalaya_platform_scope(self):
+        """Ximalaya files are only picked up from the Ximalaya folder."""
+        samples = ROOT / "samples"
+        if not (samples / "test_xmly.x2m").is_file():
+            self.skipTest("samples/ not present")
+        import os
+        old_env = {k: os.environ.get(k) for k in ("X2M_KEY", "X2M_SCRAMBLE")}
+        os.environ["X2M_KEY"] = "9A5AD506"
+        table = samples / "xmly_scramble_table.txt"
+        if table.is_file():
+            os.environ["X2M_SCRAMBLE"] = table.read_text("utf-8")
+        try:
+            from music_unlock.formats import extra
+            extra.reload_overrides()
+            with tempfile.TemporaryDirectory() as td:
+                src = Path(td)
+                (src / "song.x2m").write_bytes((samples / "test_xmly.x2m").read_bytes())
+                cfg = dict(ncm_watch.DEFAULT)
+                cfg["platforms"] = {"ximalaya": {"watch_dir": str(src), "enabled": True}}
+                cfg["stable_checks"] = 1
+                watcher = ncm_watch.Watcher(cfg)
+                watcher.scan_once()
+                produced = [p for p in src.glob("song.*") if p.suffix != ".x2m"]
+                self.assertEqual(len(produced), 1, produced)
+                self.assertEqual(produced[0].read_bytes()[:4], b"OggS")
+        finally:
+            for k, v in old_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            from music_unlock.formats import extra
+            extra.reload_overrides()
+
     def test_disabled_platform_is_skipped(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

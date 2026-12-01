@@ -121,6 +121,17 @@ PLATFORMS: list[dict] = [
             "Program Files/Kuwo",
         ],
     },
+    {
+        "key": "ximalaya",
+        "name": "喜马拉雅",
+        "suffixes": (".x2m", ".x3m"),
+        "candidates": [
+            "Music/Ximalaya",
+            "AppData/Roaming/Ximalaya",
+            "AppData/Local/Ximalaya",
+            "Program Files/Ximalaya",
+        ],
+    },
 ]
 PLATFORM_BY_KEY = {p["key"]: p for p in PLATFORMS}
 
