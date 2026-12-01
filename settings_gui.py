@@ -16,10 +16,10 @@ from pathlib import Path
 
 FORMATS = [
     ("all", "默认格式"),
-    ("mp3", "统一转成 MP3"),
-    ("flac", "统一转成 FLAC"),
-    ("wav", "统一转成 WAV"),
-    ("ogg", "统一转成 OGG"),
+    ("mp3", "MP3"),
+    ("flac", "FLAC"),
+    ("wav", "WAV"),
+    ("ogg", "OGG"),
 ]
 LABEL_TO_KEY = {label: key for key, label in FORMATS}
 KEY_TO_LABEL = {key: label for key, label in FORMATS}
@@ -1028,7 +1028,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
                  anchor="w").pack(fill="x", pady=(0, 5))
         combo = ttk.Combobox(page, style="Field.TCombobox",
                              values=[label for _, label in FORMATS],
-                             state="readonly", width=30)
+                             state="readonly", width=14)
         combo.set(KEY_TO_LABEL.get(fmt.get(), FORMATS[0][1]))
         combo.pack(anchor="w")
         tk.Label(page, text="转换会重编码，无损转 MP3 有音质损失",

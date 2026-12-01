@@ -13,7 +13,7 @@ ncm-watch 常驻后台盯着这个目录：文件写完（两次轮询大小一�
 
 - 轮询监控（默认 2 秒一轮），`size + mtime + 连续两次一致` 三重稳定判定，不会读到写了一半的文件
 - 解密：`ncmdump-py` 解 `.ncm` 容器（AES-128-ECB 密钥段 + RC4 音频流），零重编码还原原始音频
-- 输出格式：「默认格式」原样输出（无损出 flac、标准出 mp3）；或统一转成 MP3 / FLAC / WAV / OGG
+- 输出格式：「默认格式」原样输出（无损出 flac、标准出 mp3）；或选 MP3 / FLAC / WAV / OGG
 - 转码内核：`libsndfile` 1.2.2（ctypes 直调 `lib/libsndfile_x64.dll`，无 numpy）+ `lameenc` 1.9（MP3 320 kbps），**不需要 ffmpeg**
 - 标签与封面：mutagen 搬运 title / artist / album / date / genre / tracknumber 与封面图（FLAC Picture ↔ ID3 APIC 互转）
 - 歌词：输出目录与源目录不同时，同名 `.lrc` 自动复制过去
