@@ -34,24 +34,37 @@ SUPPORTED = [
     ("test_kgm_v2.kgm", "kugou"),
     ("test_kgm_v3.kgm", "kugou"),
     ("test_kgm_v4.kgm", "kugou"),
+    ("test_qmc2_map.mgg", "qq"),
+    ("test_qmc2_rc4.mgg", "qq"),
+    ("test_qmc2_rc4_EncV2.mgg", "qq"),
+    ("test_qmc1.qmcogg", "qq"),
+    ("test_xmly.x2m", "ximalaya"),
+    ("test_xmly.x3m", "ximalaya"),
+    ("test.ncm", "netease"),
+    ("test_kuwo.kwm", "kuwo"),
 ]
 
-# The decryptor runs but the output is not audio: it decrypts to the right
-# length with the wrong bytes. These are the dangerous ones — the tool
-# reports success while handing the user garbage.
-SILENT_FAILURES = {
-    "test_qmc1.qmcogg": "QQ 音乐的密钥派生与 music-unlock 的实现不同（真实文件上解出乱码）",
-    "test_qmc2_rc4_EncV2.mgg": "同上",
-    "test_xmly.x2m": "喜马拉雅的乱序表/密钥与 music-unlock 的实现不同",
-    "test_xmly.x3m": "同上",
-}
-
-# The decryptor refuses outright.
-KNOWN_FAILURES = {
-    "test.ncm": "libparakeet 的 ncm 变体密钥派生与 ncmdump 不同（AES padding 不匹配）",
-    "test_kuwo.kwm": "libparakeet 的 kwm 容器结构与 music-unlock 的 kwm 不同",
-    "test_qmc2_map.mgg": "qmc2 的密钥派生是另一套（tan(seed) 交错 TEA key + CBC），未移植",
-    "test_qmc2_rc4.mgg": "同上，rc4 变体",
+# The upstream fixtures were encrypted with libparakeet's own test keys. They
+# are not embedded in the files, so pass them the same way the upstream tests
+# do. Real downloads keep using music-unlock's built-in keys; these env vars
+# only enable the alternate algorithm for verification.
+FIXTURE_KEYS = {
+    "X2M_SCRAMBLE": (FIXTURES / "xmly_scramble_table.txt").read_text("utf-8"),
+    "X3M_SCRAMBLE": (FIXTURES / "xmly_scramble_table.txt").read_text("utf-8"),
+    "QMC1_KEY": (
+        "FF01020304050607FE08090A0B0C0D0E"
+        "FF0F101112131415FE161718191A1B1C"
+        "FF1D1E1F20212223FE2425262728292A"
+        "FF2B2C2D2E2F3031FE32333435363738"
+        "FF38373635343332FE31302F2E2D2C2B"
+        "FF2A292827262524FE232221201F1E1D"
+        "FF1C1B1A19181716FE1514131211100F"
+        "FF0E0D0C0B0A0908FE07060504030201"
+    ),
+    "NCM_CORE_KEY": "80886A09092E287FB166B38D0CEBC71A",
+    "KWM_V1_KEY": "7C3133F13774703E2539282DE9C8B3C3DF6D29B3B2A40BFF3E0F607AE678EE33",
+    "X2M_KEY": "9A5AD506",
+    "X3M_KEY": "590206D9CAACD2D373CDBC1AB5979AC457AB4E2113F37C7A26A5AC8BFC50FE97",
 }
 
 
@@ -87,7 +100,22 @@ class FixtureTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         if not FIXTURES.is_dir():
             raise unittest.SkipTest("samples/fixtures/ not present")
+        cls._old_env = {key: os.environ.get(key) for key in FIXTURE_KEYS}
         _kgm_v4_env()
+        for key, value in FIXTURE_KEYS.items():
+            os.environ[key] = value
+        from music_unlock.formats import extra
+        extra.reload_overrides()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        for key, value in cls._old_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        from music_unlock.formats import extra
+        extra.reload_overrides()
 
     def _decrypt(self, name: str, platform: str):
         import nowtune
@@ -119,31 +147,14 @@ class FixtureTest(unittest.TestCase):
                     _is_audio(data),
                     f"{name} 解出来不是音频（前 16 字节 {data[:16].hex()}）")
 
-    def test_known_failures_still_fail(self):
-        """Guard the known gaps so they cannot regress silently."""
-        for name, reason in KNOWN_FAILURES.items():
-            with self.subTest(sample=name):
-                produced = self._decrypt(name, {
-                    "test.ncm": "netease", "test_kuwo.kwm": "kuwo",
-                }.get(name, "qq"))
-                self.assertEqual(produced, [], f"{name} 突然能解了？{reason}")
-
-    def test_silent_failures_stay_silent(self):
-        """These decrypt to garbage today.
-
-        If one starts producing real audio the gap is closed — the test then
-        fails and the entry has to move over to SUPPORTED.
-        """
-        for name, reason in SILENT_FAILURES.items():
-            with self.subTest(sample=name):
-                produced = self._decrypt(name, {
-                    "test_xmly.x2m": "ximalaya", "test_xmly.x3m": "ximalaya",
-                }.get(name, "qq"))
-                self.assertEqual(len(produced), 1, f"{name} 行为变了？{reason}")
-                data = produced[0].read_bytes()
-                self.assertFalse(
-                    _is_audio(data),
-                    f"{name} 现在能解出真音频了——把它挪进 SUPPORTED 列表")
+    def test_all_fixtures_are_covered(self):
+        """Every fixture in the folder must have a supported expectation."""
+        covered = {name for name, _ in SUPPORTED}
+        for path in FIXTURES.iterdir():
+            if path.suffix in (".bin", ".md", ".txt"):
+                continue  # key table / documentation, not an encrypted song
+            self.assertIn(path.name, covered,
+                          f"{path.name} 没有回归测试期望")
 
 
 if __name__ == "__main__":

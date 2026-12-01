@@ -48,6 +48,7 @@ from music_unlock.core import decrypt_bytes as unlock_decrypt  # noqa: E402
 from music_unlock.formats import DecryptError as UnlockError, _ENCRYPTED_SUFFIXES  # noqa: E402
 from music_unlock.formats.extra import decrypt_ximalaya, decrypt_mg3d  # noqa: E402
 from music_unlock.formats.kgm_v4 import decrypt_kgm_v4  # noqa: E402
+from music_unlock.formats import parakeet  # noqa: E402
 from music_unlock.sniff import sniff_audio  # noqa: E402
 import transcode  # noqa: E402
 
@@ -547,28 +548,75 @@ class Watcher:
         All other encrypted suffixes go through music-unlock (MIT, stdlib only).
         """
         if path.suffix.lower() == ".ncm":
-            ncm = NeteaseCloudMusicFile(path).decrypt()
-            fmt = ncm.music_metadata.format.lower()
-            if not re.fullmatch(r"[a-z0-9]{2,5}", fmt):
-                raise ValueError(f"元数据里的格式字段非法（{fmt!r}）")
-            ncm.dump_music(staging)
-            return fmt
+            try:
+                ncm = NeteaseCloudMusicFile(path).decrypt()
+                fmt = ncm.music_metadata.format.lower()
+                if not re.fullmatch(r"[a-z0-9]{2,5}", fmt):
+                    raise ValueError(f"元数据里的格式字段非法（{fmt!r}）")
+                ncm.dump_music(staging)
+                return fmt
+            except Exception:
+                # Some .ncm variants use a different AES core key. Retry with
+                # the libparakeet-compatible decoder before giving up.
+                data = path.read_bytes()
+                result = self._fallback_decrypt(data, ".ncm")
+                if result is None:
+                    raise
+                return self._stage_result(result, staging, ".ncm")
 
         suffix = path.suffix.lower()
         data = path.read_bytes()
-        if suffix in (".x2m", ".x3m"):
-            result = decrypt_ximalaya(data, x3=(suffix == ".x3m"))
-        elif suffix == ".mg3d":
-            result = decrypt_mg3d(data)
-        elif suffix in (".kgm", ".kgma", ".vpr", ".kgg"):
-            # KGM v4 needs external key tables; v2/v3 do not. Try v4 first only
-            # when the file declares version 4, else fall back to music-unlock.
-            if len(data) >= 0x18 and int.from_bytes(data[0x14:0x18], "little") == 4:
-                result = decrypt_kgm_v4(data)
+        try:
+            if suffix in (".x2m", ".x3m"):
+                result = decrypt_ximalaya(data, x3=(suffix == ".x3m"))
+            elif suffix == ".mg3d":
+                result = decrypt_mg3d(data)
+            elif suffix in (".kgm", ".kgma", ".vpr", ".kgg"):
+                # KGM v4 needs external key tables; v2/v3 do not. Try v4 first only
+                # when the file declares version 4, else fall back to music-unlock.
+                if len(data) >= 0x18 and int.from_bytes(data[0x14:0x18], "little") == 4:
+                    result = decrypt_kgm_v4(data)
+                else:
+                    result = unlock_decrypt(data, suffix)
             else:
                 result = unlock_decrypt(data, suffix)
-        else:
-            result = unlock_decrypt(data, suffix)
+        except Exception:
+            result = None
+
+        # 主后端报错或者解出来不是音频时，再试 libparakeet 兼容实现。
+        # 这样旧格式继续走原路径，新格式才用新算法，互不干扰。
+        if result is None or not sniff_audio(result.data):
+            fallback = self._fallback_decrypt(data, suffix)
+            if fallback is not None and sniff_audio(fallback.data):
+                result = fallback
+
+        if result is None:
+            raise UnlockError("解密失败")
+        return self._stage_result(result, staging, suffix)
+
+    @staticmethod
+    def _fallback_decrypt(data: bytes, suffix: str):
+        """Try libparakeet-compatible variants; return None when unavailable."""
+        candidates = []
+        if suffix == ".ncm":
+            candidates.append(parakeet.decrypt_ncm)
+        elif suffix == ".kwm":
+            candidates.append(parakeet.decrypt_kwm_v1)
+        elif suffix in PLATFORM_BY_KEY["qq"]["suffixes"]:
+            candidates.append(parakeet.decrypt_qmc)
+            if parakeet.support_qmc1_static():
+                candidates.append(parakeet.decrypt_qmc1_static)
+        for decoder in candidates:
+            try:
+                result = decoder(data)
+                if result.data:
+                    return result
+            except Exception:
+                continue
+        return None
+
+    @staticmethod
+    def _stage_result(result, staging: Path, suffix: str) -> str:
         fmt = (sniff_audio(result.data) or "").lstrip(".").lower()
         if not fmt:
             # sniff failed: fall back to what the suffix implies

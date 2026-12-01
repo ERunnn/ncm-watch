@@ -52,12 +52,19 @@ set KGM_V4_SLOT_KEYS=1:3039415A
 
 ## 当前状态
 
-能解出真音频：**咪咕**（mg3d）、**酷狗**（v2 / v3 / v4）。
+全部 12 个加密样本都能解出真 Ogg：**网易云**（ncm）、**QQ 音乐**（qmc1 /
+qmc2 map / qmc2 rc4 / qmc2 rc4 EncV2）、**酷狗**（v2 / v3 / v4）、**酷我**（kwm）、
+**喜马拉雅**（x2m / x3m）、**咪咕**（mg3d）。
 
-还没通的写在 `tests/test_fixtures.py` 里，分两类：
+原本失败的格式由 `vendor/music_unlock/formats/parakeet.py` 补齐，算法来自
+libparakeet 的参考实现（MIT）；它只在主后端报错或解出非音频时兜底，不影响
+已能正常解密的真实下载文件。
 
-- `KNOWN_FAILURES` —— 直接报错（ncm 变体、kwm 变体、qmc2 map / rc4）
-- `SILENT_FAILURES` —— **能跑通但解出来是乱码**（QQ 音乐 qmc1 / qmc2、喜马拉雅 x2m / x3m）
+上游 fixture 用的是它自己的测试密钥，不内嵌在文件里。测试通过环境变量注入
+（`QMC1_KEY` / `NCM_CORE_KEY` / `KWM_V1_KEY` / `X2M_KEY` / `X3M_KEY` /
+`X2M_SCRAMBLE` / `X3M_SCRAMBLE`），`tests/test_fixtures.py` 已经自动设好。
+QQ 音乐 qmc2 的 seed / EncV2 常量来自 libparakeet 的 CLI 默认值，已内置。
 
-第二类更危险：工具会报告成功，用户拿到的却是垃圾音频。修好之后要把条目挪进
-`SUPPORTED`，测试会主动提醒。
+`tests/test_fixtures.py` 会检查目录里每个加密样本都有对应的 `SUPPORTED` 条目，
+并验证解密结果是真的音频容器（不只是长度正确）——以后再出现「报成功但给乱码」
+的情况会立刻失败。
