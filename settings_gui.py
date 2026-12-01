@@ -27,6 +27,7 @@ KEY_TO_LABEL = {key: label for key, label in FORMATS}
 # ---- design tokens ---------------------------------------------------------
 # Brand red (#FF0000, from the logo) stays the brand mark; interactive fills use
 # a slightly deepened red so white label text clears 4.5:1 contrast.
+FOOT_H = 58          # height of both bottom bars, so their rules line up
 BRAND = "#FF0000"
 ACCENT = "#D32029"
 ACCENT_HOVER = "#B71C26"
@@ -894,7 +895,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     brand_text.pack(side="left")
     tk.Label(brand_text, text="NowTune", bg=SIDEBAR, fg=TEXT,
              font=(FONT_FAMILY, 10, "bold"), anchor="w").pack(fill="x")
-    tk.Label(brand_text, text="即听 · 音乐自动转换工具", bg=SIDEBAR, fg=MUTED,
+    tk.Label(brand_text, text="音乐自动转换工具", bg=SIDEBAR, fg=MUTED,
              font=(FONT_FAMILY, 8), anchor="w").pack(fill="x")
 
     content = tk.Frame(shell, bg=SURFACE)
@@ -1159,9 +1160,10 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     build_general_page()
 
     # ---- footer ------------------------------------------------------------
-    footer = tk.Frame(content, bg=SURFACE)
+    footer = tk.Frame(content, bg=SURFACE, height=FOOT_H)
     footer.pack(side="bottom", fill="x")
-    tk.Frame(footer, bg=RULE, height=1).pack(fill="x")
+    footer.pack_propagate(False)
+    tk.Frame(footer, bg=RULE, height=1).pack(fill="x", side="top")
     inner = tk.Frame(footer, bg=SURFACE, padx=24, pady=12)
     inner.pack(fill="x")
     btns = tk.Frame(inner, bg=SURFACE)
@@ -1227,11 +1229,12 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
 
     # App-wide settings are not a platform, so they do not get a sidebar row:
     # a gear in the sidebar footer opens them and lights up while they are open.
-    support = tk.Frame(sidebar, bg=SIDEBAR, padx=10, pady=8)
+    support = tk.Frame(sidebar, bg=SIDEBAR, padx=10, height=FOOT_H)
     support.pack(side="bottom", fill="x")
-    tk.Frame(support, bg=BORDER, height=1).pack(fill="x", pady=(0, 8))
+    support.pack_propagate(False)
+    tk.Frame(support, bg=RULE, height=1).pack(fill="x", side="top")
     support_row = tk.Frame(support, bg=SIDEBAR)
-    support_row.pack(fill="x")
+    support_row.pack(fill="both", expand=True)
     gear = _GearButton(support_row, lambda: select("general"))
     gear.pack(side="left")
     ttk.Button(support_row, text="投喂 Token (๑´²`๑)", style="Link.TButton",
