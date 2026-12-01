@@ -10,9 +10,9 @@
 [![Last commit](https://img.shields.io/github/last-commit/ERunnn/ncm-watch?style=flat-square)](https://github.com/ERunnn/ncm-watch/commits/main)
 [![Size](https://img.shields.io/github/repo-size/ERunnn/ncm-watch?style=flat-square&color=green)](https://github.com/ERunnn/ncm-watch)
 
-> **音乐自动转换工具** —— 下载完的歌，交给它自己变成能播的。
+> **音乐自动转换工具** —— 下载完的歌，交给它自己变成能播的。六个平台，29 种加密格式。
 
-音乐自动转换工具：盯着音乐平台的下载目录，一旦发现新增的加密音频文件（`.ncm` / `.qmc` / `.kgm` / `.kwm` / `.mflac` / `.mgg` 等），就自动解密成能播放的音频，并按你指定的格式转码（默认原样输出，也可统一转成 MP3 / FLAC / WAV / OGG），标签、封面、专辑信息原样保留。Windows 后台常驻——无窗口、无托盘图标、崩溃自重启、开机自启。
+音乐自动转换工具：盯着音乐平台的下载目录（每个平台可单独设置，也可一键自动识别），一旦发现新增的加密音频文件（`.ncm` / `.qmc` / `.kgm` / `.kwm` / `.x2m` / `.mg3d` 等 29 种），就自动解密成能播放的音频，并按你指定的格式转码（默认原样输出，也可统一转成 MP3 / FLAC / WAV / OGG），标签、封面、专辑信息原样保留。Windows 后台常驻——无窗口、无托盘图标、崩溃自重启、开机自启。
 
 **下载一首歌，几秒后同目录里出现能拖进任何播放器的 mp3 / flac。**
 
@@ -59,7 +59,7 @@
 
 **监控** 轮询目录（默认 2 秒）· 文件大小 + mtime 连续两次一致才动手 · 子目录可选 · 单次扫描模式 `--once` · **按平台分区**：每个平台只扫自己的目录、只认自己的格式
 
-**解密** `.ncm` 走 `ncmdump-py`（AES 密钥段 + RC4，含封面补抓）；QQ 音乐 `.qmc` / `.mflac` / `.mgg`、酷狗 `.kgm` / `.vpr`、酷我 `.kwm` 走 `music-unlock`（MIT，纯标准库，已用官方向量验证）；喜马拉雅 `.x2m` / `.x3m`、咪咕 `.mg3d`、酷狗 `.kgm` v4 走 `libparakeet` 算法的纯 Python 移植（MIT，已用官方向量验证）
+**解密** `.ncm` 走 `ncmdump-py`（AES 密钥段 + RC4，含封面补抓）；QQ 音乐 19 种 `.qmc` / `.mflac` / `.mgg`、酷狗 `.kgm` / `.vpr`、酷我 `.kwm` 走 `music-unlock`（MIT，纯标准库，已用官方向量验证）；喜马拉雅 `.x2m` / `.x3m`、咪咕 `.mg3d`、酷狗 `.kgm` v4 走 `libparakeet` 算法的纯 Python 移植（MIT，已用官方向量验证）
 
 **转码** 「默认格式」原样输出；或统一转成 **MP3**（lameenc，320 kbps）/ **FLAC** / **WAV** / **OGG**（libsndfile 直写）。不需要 ffmpeg
 
@@ -69,7 +69,7 @@
 
 **保活** 守护进程 + 工作进程（挂了 5 秒内拉起）· Windows 互斥锁（禁止双开）· 配置热重载 · 开机自启（HKCU Run，带静默标志）
 
-**设置** tkinter 窗口按平台分区：每个平台一个标签页，各自设置下载目录、启用开关，并可一键自动识别；输出格式等全局项在「通用设置」标签页
+**设置** tkinter 窗口按平台分区：六个平台各一个标签页，各自设置下载目录、启用开关，可一键自动识别；输出格式等全局项在「通用设置」标签页
 
 ### 效果
 
