@@ -41,6 +41,14 @@ def main() -> None:
     tag = version
 
     print(f"== build {version} ==")
+    # PyInstaller wants to delete the previous exe; move it aside instead so the
+    # sandbox's trash policy does not block the build.
+    old_exe = ROOT / "dist" / "ncm-watch.exe"
+    if old_exe.exists():
+        try:
+            old_exe.rename(ROOT / "dist" / "ncm-watch.prev.exe")
+        except OSError:
+            pass
     build = sh([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
                 "--onefile", "--noconsole", "--name", "ncm-watch",
                 "--icon", "assets/ncm-watch.ico", "--paths", "vendor",

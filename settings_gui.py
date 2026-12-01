@@ -113,6 +113,85 @@ def _round_fill(canvas, x1, y1, x2, y2, r, fill, tags=()) -> None:
     canvas.create_rectangle(x1, y1 + r, x2, y2 - r, fill=fill, outline="", tags=tags)
 
 
+def _rgb(value: str) -> tuple[int, int, int]:
+    value = value.lstrip("#")
+    return int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16)
+
+
+def _rrect_hit(x1, y1, x2, y2, r):
+    r = max(0.0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+
+    def hit(px, py):
+        if px < x1 or px > x2 or py < y1 or py > y2:
+            return False
+        cx = min(max(px, x1 + r), x2 - r)
+        cy = min(max(py, y1 + r), y2 - r)
+        return (px - cx) ** 2 + (py - cy) ** 2 <= r * r
+
+    return hit
+
+
+def _circle_hit(cx, cy, r):
+    def hit(px, py):
+        return (px - cx) ** 2 + (py - cy) ** 2 <= r * r
+
+    return hit
+
+
+def _poly_hit(points):
+    n = len(points)
+
+    def hit(px, py):
+        inside = False
+        j = n - 2
+        for i in range(0, n, 2):
+            xi, yi = points[i], points[i + 1]
+            xj, yj = points[j], points[j + 1]
+            if (yi > py) != (yj > py):
+                if px < (xj - xi) * (py - yi) / (yj - yi) + xi:
+                    inside = not inside
+            j = i
+        return inside
+
+    return hit
+
+
+def _blend_photo(master, width: int, height: int, bg: str, layers, samples: int = 4):
+    """Rasterise opaque shapes over a flat background into a PhotoImage.
+
+    Canvas has no anti-aliasing, so a 22 px switch or a 30 px gear comes out
+    with visible stair-steps. Painting the shapes here with 4x4 supersampling
+    keeps the edges clean without pulling Pillow into the frozen build.
+    """
+    import tkinter as tk
+
+    bg_rgb = _rgb(bg)
+    prepared = [(_hit, _rgb(colour)) for _hit, colour in layers]
+    step = 1.0 / samples
+    offsets = [step * (i + 0.5) for i in range(samples)]
+    total_samples = samples * samples
+    photo = tk.PhotoImage(master=master, width=width, height=height)
+    for y in range(height):
+        row = []
+        for x in range(width):
+            acc = [0, 0, 0]
+            for dy in offsets:
+                py = y + dy
+                for dx in offsets:
+                    px = x + dx
+                    colour = bg_rgb
+                    for hit, rgb in prepared:
+                        if hit(px, py):
+                            colour = rgb
+                    acc[0] += colour[0]
+                    acc[1] += colour[1]
+                    acc[2] += colour[2]
+            r, g, b = (round(c / total_samples) for c in acc)
+            row.append("#%02x%02x%02x" % (r, g, b))
+        photo.put("{" + " ".join(row) + "}", to=(0, y))
+    return photo
+
+
 class _CaptionButton:
     """A window button drawn inside the client area.
 
@@ -271,6 +350,7 @@ class _Switch:
         self._hover = False
         self._focus = False
         self._enabled = True
+        self._photos: dict = {}
         self.canvas = tk.Canvas(
             parent, width=self._w, height=self._h, bg=bg, bd=0,
             highlightthickness=0, cursor="hand2", takefocus=1,
@@ -325,7 +405,6 @@ class _Switch:
     # -- paint --------------------------------------------------------------
     def _draw(self) -> None:
         c = self.canvas
-        c.delete("all")
         on = bool(self._var.get())
         w, h = self._w, self._h
         if not self._enabled:
@@ -335,16 +414,23 @@ class _Switch:
         else:
             track, knob = ("#B4BAC2" if self._hover else "#C9CED6"), "#FFFFFF"
 
-        if self._focus and self._enabled:
-            _round_fill(c, 0, 0, w, h, h / 2, ACCENT)
-            _round_fill(c, 2, 2, w - 2, h - 2, (h - 4) / 2, track)
-        else:
-            _round_fill(c, 1, 1, w - 1, h - 1, (h - 2) / 2, track)
-
-        d = h - 6
-        cy = h / 2
-        x = (w - 3 - d) if on else 3
-        c.create_oval(x, cy - d / 2, x + d, cy + d / 2, fill=knob, outline=knob)
+        key = (on, self._enabled, self._hover, self._focus, str(c.cget("bg")))
+        photo = self._photos.get(key)
+        if photo is None:
+            layers = []
+            if self._focus and self._enabled:
+                layers.append((_rrect_hit(0.5, 0.5, w - 0.5, h - 0.5, (h - 1) / 2), ACCENT))
+                layers.append((_rrect_hit(2.5, 2.5, w - 2.5, h - 2.5, (h - 5) / 2), track))
+            else:
+                layers.append((_rrect_hit(0.5, 0.5, w - 0.5, h - 0.5, (h - 1) / 2), track))
+            d = h - 6
+            x = (w - 4 - d) if on else 4
+            layers.append((_circle_hit(x + d / 2, h / 2, d / 2), knob))
+            photo = _blend_photo(c, w, h, str(c.cget("bg")), layers)
+            self._photos[key] = photo
+        c.delete("all")
+        c.create_image(0, 0, image=photo, anchor="nw")
+        c._photo = photo  # keep the image alive
 
 
 class _NavRow:
@@ -357,6 +443,7 @@ class _NavRow:
         self._selected = False
         self._hover = False
         self._level = "empty"
+        self._photos: dict = {}
         self._widgets = []
         self.frame = tk.Frame(parent, bg=SIDEBAR, cursor="hand2")
         inner = tk.Frame(self.frame, bg=SIDEBAR, padx=10, pady=6)
@@ -399,10 +486,7 @@ class _NavRow:
         self._level = level
         if self._status is not None:
             self._status.configure(text=text)
-        if self._dot is not None:
-            self._dot.delete("all")
-            self._dot.create_oval(2, 2, 8, 8, fill=LEVEL_COLORS.get(level, DOT_OFF),
-                                  outline="")
+        self._paint()
         self._paint()
 
     def set_selected(self, selected: bool) -> None:
@@ -438,6 +522,93 @@ class _NavRow:
             self._status.configure(
                 fg=DANGER if self._level == "warn"
                 else (SUCCESS if self._level == "ok" else MUTED))
+        if self._dot is not None:
+            colour = LEVEL_COLORS.get(self._level, DOT_OFF)
+            key = (colour, bg)
+            photo = self._photos.get(key)
+            if photo is None:
+                photo = _blend_photo(self._dot, 10, 10, bg,
+                                     [(_circle_hit(5, 5, 3), colour)])
+                self._photos[key] = photo
+            self._dot.delete("all")
+            self._dot.create_image(0, 0, image=photo, anchor="nw")
+            self._dot._photo = photo
+
+
+class _GearButton:
+    """Gear button that opens the app-wide settings page.
+
+    It sits at the bottom of the sidebar instead of taking one more full row:
+    the sidebar is a list of *platforms*, while this is the one non-platform
+    destination, so it reads as a utility control rather than a peer.
+    """
+
+    SIZE = 30
+
+    def __init__(self, parent, on_click, bg: str = SIDEBAR):
+        import tkinter as tk
+
+        self._on_click = on_click
+        self._bg = bg
+        self._selected = False
+        self._hover = False
+        self._photos: dict = {}
+        self.canvas = tk.Canvas(parent, width=self.SIZE, height=self.SIZE, bg=bg,
+                                bd=0, highlightthickness=0, cursor="hand2",
+                                takefocus=1)
+        self.canvas.bind("<Button-1>", self._click)
+        self.canvas.bind("<Enter>", lambda _e: self._set_hover(True))
+        self.canvas.bind("<Leave>", lambda _e: self._set_hover(False))
+        self.canvas.bind("<space>", self._click)
+        self.canvas.bind("<Return>", self._click)
+
+    def pack(self, **kw):
+        return self.canvas.pack(**kw)
+
+    def set_selected(self, selected: bool) -> None:
+        self._selected = selected
+        self._draw()
+
+    def _click(self, _event=None):
+        self._on_click()
+        return "break"
+
+    def _set_hover(self, value: bool) -> None:
+        self._hover = value
+        self._draw()
+
+    def _draw(self) -> None:
+        import math
+
+        c = self.canvas
+        size = self.SIZE
+        if self._selected:
+            plate = ACCENT_SOFT
+        elif self._hover:
+            plate = "#E6E8EC"
+        else:
+            plate = self._bg
+        key = (self._selected, self._hover, plate)
+        photo = self._photos.get(key)
+        if photo is None:
+            layers = []
+            if plate != self._bg:
+                layers.append((_rrect_hit(0.5, 0.5, size - 0.5, size - 0.5, 7), plate))
+            colour = ACCENT if self._selected else (TEXT if self._hover else TEXT2)
+            cx = cy = size / 2
+            points = []
+            for i in range(16):
+                angle = math.pi * 2 * i / 16 - math.pi / 2
+                radius = 8.0 if i % 2 == 0 else 5.6
+                points.extend([cx + radius * math.cos(angle),
+                               cy + radius * math.sin(angle)])
+            layers.append((_poly_hit(points), colour))
+            layers.append((_circle_hit(cx, cy, 2.6), plate))
+            photo = _blend_photo(c, size, size, self._bg, layers)
+            self._photos[key] = photo
+        c.delete("all")
+        c.create_image(0, 0, image=photo, anchor="nw")
+        c._photo = photo  # keep the image alive
 
 
 def _modal(parent, title_text: str, body_text: str, buttons: list[tuple[str, str]]) -> int:
@@ -602,6 +773,9 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     from tkinter import filedialog, ttk
 
     root = tk.Tk()
+    # Keep the window unmapped until it has been positioned; otherwise Tk
+    # paints it at (0,0) for a frame before it jumps to the centre.
+    root.withdraw()
     root.title("")  # logo only: the title-bar text is intentionally empty
     root.configure(bg=BG)
     root.resizable(False, False)
@@ -683,7 +857,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     sidebar.pack_propagate(False)
     tk.Frame(shell, bg=BORDER, width=1).pack(side="left", fill="y")
     # sidebar brand
-    brand = tk.Frame(sidebar, bg=SIDEBAR, padx=16, pady=13)
+    brand = tk.Frame(sidebar, bg=SIDEBAR, padx=16, pady=5)
     brand.pack(fill="x")
     brand.bind("<Button-1>", lambda e: _start_window_drag(root, e))
     brand.bind("<Double-Button-1>", lambda _e: toggle_maximize())
@@ -708,7 +882,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     # Its height matches the brand block on the left, so the controls sit on
     # the same line as the logo — the way NetEase Cloud Music does it.
     root.update_idletasks()
-    cap_h = max(_CaptionButton.H, brand.winfo_reqheight())
+    cap_h = 44
     capbar = tk.Frame(content, bg=SURFACE, height=cap_h)
     capbar.pack(fill="x", side="top")
     capbar.pack_propagate(False)
@@ -741,10 +915,17 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     cap_sub.pack(side="left", padx=(12, 0))
 
     winctl = tk.Frame(capbar, bg=SURFACE)
-    winctl.pack(side="right")
+    winctl.pack(side="right", padx=(0, 8))
     _CaptionButton(winctl, "min", root.iconify, SURFACE, TEXT2, "#EDEFF2", TEXT)
     _CaptionButton(winctl, "max", toggle_maximize, SURFACE, TEXT2, "#EDEFF2", TEXT)
     _CaptionButton(winctl, "close", close_window, SURFACE, TEXT2, "#D32029", "#FFFFFF")
+
+    # Page-level action (the per-platform "monitor this" switch). It lives in
+    # the header line, left of the window buttons, so it belongs to the page
+    # the user is looking at instead of floating at the bottom of the content.
+    page_action = tk.Frame(capbar, bg=SURFACE)
+    tk.Label(page_action, text="监控这个平台", bg=SURFACE, fg=TEXT2,
+             font=(FONT_FAMILY, 8)).pack(side="left", padx=(0, 8))
 
     # the empty part of the strip acts as the title bar: drag to move,
     # double click to maximise
@@ -757,6 +938,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
              font=(FONT_FAMILY, 8), anchor="w").pack(fill="x", padx=18, pady=(4, 3))
 
     nav: dict[str, _NavRow] = {}
+    switches: dict[str, _Switch] = {}
     for platform in PLATFORMS:
         key = platform["key"]
         entry = saved_platforms.get(key, {"watch_dir": "", "enabled": True})
@@ -764,6 +946,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
         penabled = tk.BooleanVar(value=bool(entry.get("enabled", True)))
         pout = tk.StringVar(value=entry.get("output_dir", ""))
         platform_vars[key] = (pdir, penabled, pout)
+        switches[key] = _Switch(page_action, penabled)
 
     # ---- content pages -----------------------------------------------------
     pages = tk.Frame(content, bg=SURFACE)
@@ -772,25 +955,20 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
 
     page_widgets: dict[str, dict] = {}
 
-    def page_head(page, title: str, subtitle: str):
-        """标题已经搬到窗口顶栏，这里只留一个占位容器。"""
-        head = tk.Frame(page, bg=SURFACE)
-        head.pack(fill="x")
-        return head
-
     def rule(parent, pady=(0, 0)):
         tk.Frame(parent, bg=RULE, height=1).pack(fill="x", pady=pady)
 
     def build_platform_page(platform: dict) -> None:
         key, name, suffixes = platform["key"], platform["name"], platform["suffixes"]
-        pdir, penabled, pout = platform_vars[key]
-        page = tk.Frame(pages, bg=SURFACE, padx=24, pady=18)
+        pdir, _penabled, pout = platform_vars[key]
+        page = tk.Frame(pages, bg=SURFACE, padx=24, pady=10)
         page.grid(row=0, column=0, sticky="nsew")
 
-        page_head(page, name, f"支持 {len(suffixes)} 种加密格式")
-
+        # Two directory fields share one geometry: [entry ………][浏览…]. Both rows
+        # end at the same right edge and carry a single button, so the button
+        # column reads as one vertical line instead of a staircase.
         tk.Label(page, text="下载目录", bg=SURFACE, fg=TEXT2, font=FONT,
-                 anchor="w").pack(fill="x", pady=(20, 6))
+                 anchor="w").pack(fill="x", pady=(0, 5))
         row = tk.Frame(page, bg=SURFACE)
         row.pack(fill="x")
         entry = ttk.Entry(row, textvariable=pdir, style="Field.TEntry")
@@ -798,16 +976,23 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
         browse = ttk.Button(row, text="浏览…", style="Quiet.TButton",
                             command=lambda: browse_for(pdir, f"选择{name}下载目录"))
         browse.pack(side="left", padx=(8, 0))
-        auto = ttk.Button(row, text="自动识别", style="Quiet.TButton",
-                          command=lambda: autodetect(pdir, key, name))
-        auto.pack(side="left", padx=(6, 0))
 
-        status = tk.Label(page, text="", bg=SURFACE, fg=MUTED,
+        status_row = tk.Frame(page, bg=SURFACE)
+        status_row.pack(fill="x", pady=(4, 0))
+        # "自动识别" is a fallback, not a peer of the fields: it is a text link on
+        # the status line, right-aligned with the button column above. It has to
+        # claim its space first, otherwise a long status message squeezes it
+        # out of the row.
+        auto = tk.Label(status_row, text="自动识别", bg=SURFACE, fg=ACCENT,
+                        font=(FONT_FAMILY, 8), cursor="hand2", anchor="e")
+        auto.pack(side="right")
+        auto.bind("<Button-1>", lambda _e: autodetect(pdir, key, name))
+        status = tk.Label(status_row, text="", bg=SURFACE, fg=MUTED,
                           font=(FONT_FAMILY, 8), anchor="w")
-        status.pack(fill="x", pady=(7, 0))
+        status.pack(side="left", fill="x", expand=True)
 
         tk.Label(page, text="输出目录", bg=SURFACE, fg=TEXT2, font=FONT,
-                 anchor="w").pack(fill="x", pady=(18, 6))
+                 anchor="w").pack(fill="x", pady=(14, 5))
         out_row = tk.Frame(page, bg=SURFACE)
         out_row.pack(fill="x")
         out_entry = ttk.Entry(out_row, textvariable=pout, style="Field.TEntry")
@@ -815,58 +1000,50 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
         out_browse = ttk.Button(out_row, text="浏览…", style="Quiet.TButton",
                                 command=lambda: browse_for(pout, f"选择{name}输出目录"))
         out_browse.pack(side="left", padx=(8, 0))
-        tk.Label(page, text="留空则输出到上面的监控目录（和源文件放在一起）",
+        tk.Label(page, text="留空则输出到监控目录",
                  bg=SURFACE, fg=MUTED, font=(FONT_FAMILY, 8), anchor="w").pack(
-            fill="x", pady=(5, 0))
-
-        toggle = tk.Frame(page, bg=SURFACE)
-        toggle.pack(side="bottom", fill="x", pady=(16, 0))
-        tk.Label(toggle, text="监控这个平台", bg=SURFACE, fg=TEXT2,
-                 font=FONT).pack(side="left")
-        switch = _Switch(toggle, penabled)
-        switch.pack(side="left", padx=(10, 0))
+            fill="x", pady=(4, 0))
 
         formats = tk.Frame(page, bg=SURFACE)
-        formats.pack(side="bottom", fill="x")
-        rule(formats, pady=(0, 14))
+        formats.pack(fill="x", pady=(18, 0))
+        rule(formats, pady=(0, 10))
         tk.Label(formats, text="加密格式", bg=SURFACE, fg=MUTED,
                  font=(FONT_FAMILY, 8), anchor="w").pack(fill="x")
         tk.Label(formats, text="  ".join(suffixes), bg=SURFACE, fg=TEXT2,
                  font=("Consolas", 8), anchor="w", justify="left",
-                 wraplength=470).pack(fill="x", pady=(3, 0))
-
+                 wraplength=470).pack(fill="x", pady=(2, 0))
 
         page_widgets[key] = {
             "title": name, "subtitle": f"支持 {len(suffixes)} 种加密格式",
             "page": page, "entry": entry, "browse": browse, "auto": auto,
-            "status": status, "switch": switch, "suffixes": suffixes,
+            "status": status, "switch": switches[key], "suffixes": suffixes,
             "out_entry": out_entry, "out_browse": out_browse,
         }
+
     def build_general_page() -> None:
-        page = tk.Frame(pages, bg=SURFACE, padx=24, pady=18)
+        page = tk.Frame(pages, bg=SURFACE, padx=24, pady=10)
         page.grid(row=0, column=0, sticky="nsew")
-        page_head(page, "通用设置", "输出格式与后台行为")
 
         tk.Label(page, text="输出格式", bg=SURFACE, fg=TEXT2, font=FONT,
-                 anchor="w").pack(fill="x", pady=(16, 5))
+                 anchor="w").pack(fill="x", pady=(0, 5))
         combo = ttk.Combobox(page, style="Field.TCombobox",
                              values=[label for _, label in FORMATS],
-                             state="readonly", width=26)
+                             state="readonly", width=30)
         combo.set(KEY_TO_LABEL.get(fmt.get(), FORMATS[0][1]))
-        combo.pack(fill="x")
-        tk.Label(page, text="转换会重编码：无损转 MP3 有音质损失，标签与封面自动保留",
+        combo.pack(anchor="w")
+        tk.Label(page, text="转换会重编码，无损转 MP3 有音质损失",
                  bg=SURFACE, fg=MUTED, font=(FONT_FAMILY, 8), anchor="w").pack(
             fill="x", pady=(5, 0))
 
         bottom = tk.Frame(page, bg=SURFACE)
-        bottom.pack(side="bottom", fill="x")
+        bottom.pack(fill="x", pady=(20, 0))
         rule(bottom, pady=(0, 10))
         tk.Label(bottom, text="后台行为", bg=SURFACE, fg=MUTED,
                  font=(FONT_FAMILY, 8), anchor="w").pack(fill="x", pady=(0, 8))
 
         def switch_row(title: str, hint: str, var, command=None) -> None:
             row = tk.Frame(bottom, bg=SURFACE)
-            row.pack(fill="x", pady=(0, 7))
+            row.pack(fill="x", pady=(0, 8))
             sw = _Switch(row, var, command=command)
             sw.pack(side="left", padx=(0, 12))
             tk.Label(row, text=title, bg=SURFACE, fg=TEXT, font=FONT,
@@ -875,9 +1052,9 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
                      anchor="w").pack(side="left", padx=(10, 0))
 
         switch_row("递归监控子文件夹", "含子文件夹", recursive)
-        switch_row("转换成功后删除源文件", "源文件将不再可用",
+        switch_row("转换成功后删除源文件", "源文件将不可恢复",
                    delete, command=lambda: confirm_delete_ncm(delete, root))
-        switch_row("开机自动在后台运行", "登录 Windows 后静默启动", autostart)
+        switch_row("开机自动在后台运行", "登录后静默启动", autostart)
 
         page_widgets["general"] = {"page": page, "combo": combo,
                                   "title": "通用设置",
@@ -901,6 +1078,8 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
             return ""
 
     def autodetect(var: tk.StringVar, key: str, name: str) -> None:
+        if not platform_vars[key][1].get():
+            return
         found = guess_for(key)
         if found:
             var.set(found)
@@ -914,6 +1093,19 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
         current["key"] = key
         for nav_key, row in nav.items():
             row.set_selected(nav_key == key)
+        gear.set_selected(key == "general")
+        # The page switch belongs to platform pages only; the general page is
+        # app-wide, so its header carries no action. Exactly one switch is
+        # mounted at a time, otherwise the header strip overflows.
+        if key == "general":
+            page_action.pack_forget()
+        else:
+            for switch_key, switch in switches.items():
+                if switch_key != key:
+                    switch.pack_forget()
+            switches[key].pack_forget()
+            switches[key].pack(side="left")
+            page_action.pack(side="right", padx=(0, 18))
         widgets = page_widgets[key]
         widgets["page"].tkraise()
         cap_title.config(text=widgets.get("title", ""))
@@ -935,25 +1127,28 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
         raw = _pdir.get().strip()
         if not enabled:
             state, level = "已停用", "off"
-            message, color = "已停用：不会扫描这个平台的下载目录。", MUTED
+            message, color = "已停用，不扫描这个平台", MUTED
         elif not raw:
             state, level = "未设置", "empty"
-            message, color = "还没有设置下载目录，这个平台暂不会被监控。", MUTED
+            message, color = "还没设置下载目录", MUTED
         elif not Path(raw).is_dir():
             state, level = "目录不存在", "warn"
-            message, color = "目录不存在，请重新选择，或点「自动识别」再试一次。", DANGER
+            message, color = "目录不存在，可点「自动识别」重试", DANGER
         else:
             count = _count_encrypted(Path(raw), widgets["suffixes"])
             state, level = "已配置", "ok"
             if count:
-                message, color = f"目录存在 · 找到 {count} 个加密音频文件", SUCCESS
+                message, color = f"找到 {count} 个加密音频", SUCCESS
             else:
-                message, color = "目录存在 · 暂时还没有加密音频文件", MUTED
+                message, color = "暂时没有加密音频", MUTED
 
         widgets["status"].configure(text=message, fg=color)
         widgets["switch"].set_enabled(True)
-        for name in ("entry", "browse", "auto", "out_entry", "out_browse"):
+        for name in ("entry", "browse", "out_entry", "out_browse"):
             widgets[name].state(["disabled"] if not enabled else ["!disabled"])
+        widgets["auto"].configure(
+            fg=ACCENT if enabled else MUTED,
+            cursor="hand2" if enabled else "arrow")
         nav[key].set_state(state, level)
 
     for platform in PLATFORMS:
@@ -970,8 +1165,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     btns.pack(side="right")
     ttk.Button(btns, text="取消", style="Ghost.TButton",
                command=root.destroy).pack(side="left", padx=(0, 8))
-    hint = ("后台运行中 · 保存后几秒内自动生效"
-            if running else "保存后立即在后台开始监控")
+    hint = "后台运行中 · 保存后自动生效" if running else "保存后自动开始监控"
     tk.Label(inner, text=hint, bg=SURFACE, fg=MUTED, font=(FONT_FAMILY, 8),
              anchor="w").pack(side="left")
 
@@ -1027,16 +1221,18 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
         row = _NavRow(sidebar, platform["name"], lambda k=key: select(k))
         row.pack(fill="x", padx=8, pady=1)
         nav[key] = row
-    tk.Frame(sidebar, bg=BORDER, height=1).pack(fill="x", padx=18, pady=8)
-    general_row = _NavRow(sidebar, "通用设置", lambda: select("general"),
-                          with_status=False)
-    general_row.pack(fill="x", padx=8, pady=(0, 4))
-    nav["general"] = general_row
 
-    support = tk.Frame(sidebar, bg=SIDEBAR, padx=12, pady=10)
+    # App-wide settings are not a platform, so they do not get a sidebar row:
+    # a gear in the sidebar footer opens them and lights up while they are open.
+    support = tk.Frame(sidebar, bg=SIDEBAR, padx=10, pady=8)
     support.pack(side="bottom", fill="x")
-    ttk.Button(support, text="投喂 Token (๑´²`๑)", style="Link.TButton",
-               command=lambda: show_feed_token(root)).pack(anchor="w")
+    tk.Frame(support, bg=BORDER, height=1).pack(fill="x", pady=(0, 8))
+    support_row = tk.Frame(support, bg=SIDEBAR)
+    support_row.pack(fill="x")
+    gear = _GearButton(support_row, lambda: select("general"))
+    gear.pack(side="left")
+    ttk.Button(support_row, text="投喂 Token (๑´²`๑)", style="Link.TButton",
+               command=lambda: show_feed_token(root)).pack(side="right")
 
     select("general" if not PLATFORMS else PLATFORMS[0]["key"])
     for key in platform_vars:
@@ -1078,10 +1274,13 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
     outer_w, outer_h = req_w + outer_dw, req_h + outer_dh
     client_x = max(0, (sw - outer_w) // 2) + outer_dw // 2
     client_y = max(0, (sh - outer_h) // 2) + outer_dh
-    root.attributes("-topmost", True)
     root.geometry(f"{req_w}x{req_h}+{client_x}+{client_y}")
     root.update_idletasks()
-    _apply_rounded_region(root)
+    # show it only now that it sits in the right place
+    root.deiconify()
+    root.lift()
+    root.focus_force()
+    root.after(10, lambda: _apply_rounded_region(root))
 
     def recenter() -> None:
         """After mapping, measure the real frame and place it pixel-exact."""
@@ -1094,8 +1293,7 @@ def open_settings(config_path: Path, cfg: dict, running: bool) -> bool:
         except Exception:
             pass
 
-    root.after(10, lambda: (_paint_caption(root), recenter()))
-    root.after(400, lambda: root.attributes("-topmost", False))
+    root.after(60, recenter)
     root.mainloop()
     return saved["ok"]
 
